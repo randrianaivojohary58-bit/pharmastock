@@ -33,10 +33,10 @@ export default function Dashboard() {
     <div className="w-full space-y-5 pb-10">
 
       {/* En-tête simple */}
-      <div className="bg-white border border-gray-200 rounded-xl p-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
+      <div className="bg-emerald-50 border-2 border-emerald-400 rounded-xl p-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
         <div>
-          <h2 className="text-lg font-bold text-gray-800">Tableau de bord</h2>
-          <p className="text-xs text-gray-500">
+          <h2 className="text-lg font-bold text-emerald-900">Tableau de bord</h2>
+          <p className="text-xs text-emerald-700">
             Bonjour {profile?.name?.split(' ')[0] || ''} · <span className="capitalize">{todayLabel}</span>
           </p>
         </div>
@@ -53,7 +53,7 @@ export default function Dashboard() {
           {canCash && (
             <button
               onClick={() => navigate('/caisse')}
-              className="h-9 px-4 bg-white border border-gray-200 hover:bg-gray-50 text-gray-700 rounded-lg text-xs font-semibold"
+              className="h-9 px-4 bg-sky-50 border border-sky-300 hover:bg-sky-100 text-sky-700 rounded-lg text-xs font-semibold"
             >
               Aller à la caisse
             </button>
@@ -62,13 +62,13 @@ export default function Dashboard() {
             <>
               <button
                 onClick={() => navigate('/achats')}
-                className="h-9 px-4 bg-white border border-gray-200 hover:bg-gray-50 text-gray-700 rounded-lg text-xs font-semibold flex items-center gap-2"
+                className="h-9 px-4 bg-violet-50 border border-violet-300 hover:bg-violet-100 text-violet-700 rounded-lg text-xs font-semibold flex items-center gap-2"
               >
                 <Truck className="w-4 h-4" /> Nouvel achat
               </button>
               <button
                 onClick={() => navigate('/produits')}
-                className="h-9 px-4 bg-white border border-gray-200 hover:bg-gray-50 text-gray-700 rounded-lg text-xs font-semibold flex items-center gap-2"
+                className="h-9 px-4 bg-amber-50 border border-amber-300 hover:bg-amber-100 text-amber-800 rounded-lg text-xs font-semibold flex items-center gap-2"
               >
                 <Plus className="w-4 h-4" /> Nouveau produit
               </button>
@@ -108,6 +108,7 @@ export default function Dashboard() {
           seeAllPath={canCash ? '/caisse' : '/ventes'}
           seeAllLabel={canCash ? 'Aller à la caisse' : 'Voir les ventes'}
           emptyText="Aucune proforma en attente"
+          tone="orange"
         />
       </div>
 

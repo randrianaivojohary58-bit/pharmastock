@@ -48,32 +48,32 @@ export default function Mouvements() {
         <SearchBar value={search} onChange={setSearch} placeholder="Rechercher un mouvement (produit, référence, lot...)" />
       </div>
 
-      <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
+      <div className="bg-white rounded-2xl border border-emerald-100 shadow-sm overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-xs">
-            <thead className="bg-gray-50">
+            <thead className="bg-emerald-600">
               <tr>
-                <th className="px-4 py-3 text-left font-bold text-gray-600">Date</th>
-                <th className="px-4 py-3 text-left font-bold text-gray-600">Type</th>
-                <th className="px-4 py-3 text-left font-bold text-gray-600">Produit</th>
-                <th className="px-4 py-3 text-left font-bold text-gray-600">Lot</th>
-                <th className="px-4 py-3 text-left font-bold text-gray-600">Quantité</th>
-                <th className="px-4 py-3 text-left font-bold text-gray-600">Référence</th>
+                <th className="px-4 py-3 text-left font-bold text-white">Date</th>
+                <th className="px-4 py-3 text-left font-bold text-white">Type</th>
+                <th className="px-4 py-3 text-left font-bold text-white">Produit</th>
+                <th className="px-4 py-3 text-left font-bold text-white">Lot</th>
+                <th className="px-4 py-3 text-left font-bold text-white">Quantité</th>
+                <th className="px-4 py-3 text-left font-bold text-white">Référence</th>
               </tr>
             </thead>
             <tbody>
               {filtered.map((m, i) => {
                 const isIn = m.qty > 0;
                 return (
-                  <tr key={i} className="border-t border-gray-100 hover:bg-gray-50">
+                  <tr key={i} className="border-t border-emerald-100 odd:bg-white even:bg-emerald-50/40 hover:bg-emerald-100/60 transition-colors">
                     <td className="px-4 py-3">{formatDate(m.date)}</td>
                     <td className="px-4 py-3">
                       <span className={`px-2 py-1 rounded-full text-[10px] font-bold ${
-                        isIn ? 'bg-emerald-100 text-emerald-700' : 'bg-red-100 text-red-700'
+                        isIn ? 'bg-emerald-100 text-emerald-700 ring-1 ring-emerald-200' : 'bg-red-100 text-red-700 ring-1 ring-red-200'
                       }`}>{isIn ? 'Entrée' : 'Sortie'}</span>
                     </td>
-                    <td className="px-4 py-3"><strong>{m.product}</strong></td>
-                    <td className="px-4 py-3 font-mono">{m.lot || '—'}</td>
+                    <td className="px-4 py-3"><strong className="text-gray-800">{m.product}</strong></td>
+                    <td className="px-4 py-3 font-mono text-violet-700">{m.lot || '—'}</td>
                     <td className={`px-4 py-3 font-bold ${isIn ? 'text-emerald-600' : 'text-red-600'}`}>
                       {m.qty > 0 ? '+' : ''}{m.qty} ctn
                     </td>

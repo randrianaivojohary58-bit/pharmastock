@@ -26,17 +26,17 @@ export default function FideleAlerts({ sales, clients }) {
   alerts.sort((a, b) => a.daysLeft - b.daysLeft);
 
   return (
-    <div className="bg-white border border-gray-200 rounded-2xl shadow-sm flex flex-col h-full">
-      <div className="p-5 border-b border-gray-100">
+    <div className="bg-white border-2 border-violet-300 rounded-2xl shadow-sm flex flex-col h-full overflow-hidden">
+      <div className="p-5 border-b border-violet-100 bg-violet-50">
         <div className="flex justify-between items-start">
           <div>
-            <h3 className="text-sm font-bold flex items-center gap-2">
+            <h3 className="text-sm font-bold flex items-center gap-2 text-violet-900">
               <Star className="w-4 h-4 text-orange-500 fill-orange-500" />
               Clients à relancer
             </h3>
-            <span className="text-xs text-gray-500">Échéance ≤ 5 jours</span>
+            <span className="text-xs text-violet-700">Échéance ≤ 5 jours</span>
           </div>
-          <button onClick={() => navigate('/creances')} className="text-[10px] text-emerald-600 font-bold hover:underline flex items-center gap-1">
+          <button onClick={() => navigate('/creances')} className="text-[10px] text-violet-700 font-bold hover:underline flex items-center gap-1">
             Voir les créances <ArrowRight className="w-3 h-3" />
           </button>
         </div>
@@ -44,7 +44,7 @@ export default function FideleAlerts({ sales, clients }) {
       
       <div className="px-5 pb-5 flex-1 max-h-80 overflow-y-auto pt-3">
         {alerts.length === 0 ? (
-          <div className="flex flex-col items-center justify-center h-full text-gray-400 py-8">
+          <div className="flex flex-col items-center justify-center h-full text-violet-400 py-8">
             <Star className="w-8 h-8 mb-2 opacity-50" />
             <p className="text-xs">Aucun client à relancer</p>
           </div>
@@ -66,7 +66,7 @@ export default function FideleAlerts({ sales, clients }) {
                 </div>
                 <button 
                   onClick={() => navigate('/creances')} 
-                  className="opacity-0 group-hover:opacity-100 transition-opacity p-2 text-emerald-600 hover:bg-emerald-50 rounded-lg"
+                  className="opacity-0 group-hover:opacity-100 transition-opacity p-2 text-violet-600 hover:bg-violet-100 rounded-lg"
                 >
                   <ArrowRight className="w-4 h-4" />
                 </button>

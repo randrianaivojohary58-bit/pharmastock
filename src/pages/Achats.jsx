@@ -59,38 +59,44 @@ export default function Achats() {
       />
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-5">
-        <MiniStat label="Total achats" value={formatMoney(totalAll)} />
-        <MiniStat label="Nombre d'achats" value={purchases.length} />
-        <MiniStat label="Fournisseurs" value={new Set(purchases.map(p => p.supplier)).size} />
+        <div className="overflow-hidden rounded-xl border-2 border-emerald-500 bg-emerald-50/60">
+          <MiniStat label="Total achats" value={formatMoney(totalAll)} />
+        </div>
+        <div className="overflow-hidden rounded-xl border-2 border-sky-500 bg-sky-50/60">
+          <MiniStat label="Nombre d'achats" value={purchases.length} />
+        </div>
+        <div className="overflow-hidden rounded-xl border-2 border-violet-500 bg-violet-50/60">
+          <MiniStat label="Fournisseurs" value={new Set(purchases.map(p => p.supplier)).size} />
+        </div>
       </div>
 
       <div className="mb-4">
         <SearchBar value={search} onChange={setSearch} placeholder="Rechercher un achat..." />
       </div>
 
-      <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
+      <div className="bg-white rounded-2xl border border-emerald-100 shadow-sm overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-xs">
-            <thead className="bg-gray-50">
+            <thead className="bg-emerald-600">
               <tr>
-                <th className="px-4 py-3 text-left font-bold text-gray-600">N° Facture</th>
-                <th className="px-4 py-3 text-left font-bold text-gray-600">Date</th>
-                <th className="px-4 py-3 text-left font-bold text-gray-600">Fournisseur</th>
-                <th className="px-4 py-3 text-left font-bold text-gray-600">Produits</th>
-                <th className="px-4 py-3 text-left font-bold text-gray-600">Cartons</th>
-                <th className="px-4 py-3 text-left font-bold text-gray-600">Total HT</th>
-                <th className="px-4 py-3 text-left font-bold text-gray-600">TVA</th>
-                <th className="px-4 py-3 text-left font-bold text-gray-600">Total TTC</th>
-                <th className="px-4 py-3 text-left font-bold text-gray-600">Utilisateur</th>
-                <th className="px-4 py-3 text-left font-bold text-gray-600">Statut</th>
-                <th className="px-4 py-3 text-center font-bold text-gray-600">Actions</th>
+                <th className="px-4 py-3 text-left font-bold text-white">N° Facture</th>
+                <th className="px-4 py-3 text-left font-bold text-white">Date</th>
+                <th className="px-4 py-3 text-left font-bold text-white">Fournisseur</th>
+                <th className="px-4 py-3 text-left font-bold text-white">Produits</th>
+                <th className="px-4 py-3 text-left font-bold text-white">Cartons</th>
+                <th className="px-4 py-3 text-left font-bold text-white">Total HT</th>
+                <th className="px-4 py-3 text-left font-bold text-white">TVA</th>
+                <th className="px-4 py-3 text-left font-bold text-white">Total TTC</th>
+                <th className="px-4 py-3 text-left font-bold text-white">Utilisateur</th>
+                <th className="px-4 py-3 text-left font-bold text-white">Statut</th>
+                <th className="px-4 py-3 text-center font-bold text-white">Actions</th>
               </tr>
             </thead>
             <tbody>
               {filtered.length === 0 ? (
                 <tr>
                   <td colSpan={11} className="p-8 text-center text-gray-500">
-                    <ShoppingCart className="w-12 h-12 mx-auto text-gray-300 mb-2" />
+                    <ShoppingCart className="w-12 h-12 mx-auto text-emerald-200 mb-2" />
                     Aucun achat enregistré
                   </td>
                 </tr>
@@ -106,14 +112,14 @@ export default function Achats() {
                   const cartons = productsList.reduce((a, x) => a + (x.quantity || 0), 0);
 
                   return (
-                    <tr key={p.id} className="border-t border-gray-100 hover:bg-gray-50">
+                    <tr key={p.id} className="border-t border-emerald-100 odd:bg-white even:bg-emerald-50/40 hover:bg-emerald-100/60 transition-colors">
                       <td className="px-4 py-3 font-mono text-emerald-700 font-bold">{p.number}</td>
-                      <td className="px-4 py-3">{formatDate(p.date)}</td>
-                      <td className="px-4 py-3"><strong>{p.supplier}</strong></td>
-                      <td className="px-4 py-3 text-gray-600">{productsList.length} produit(s)</td>
-                      <td className="px-4 py-3 font-bold">{cartons}</td>
+                      <td className="px-4 py-3 text-gray-600">{formatDate(p.date)}</td>
+                      <td className="px-4 py-3"><strong className="text-gray-800">{p.supplier}</strong></td>
+                      <td className="px-4 py-3"><span className="rounded-full bg-sky-100 px-2 py-1 text-[10px] font-bold text-sky-700">{productsList.length} produit(s)</span></td>
+                      <td className="px-4 py-3"><span className="rounded-md bg-violet-100 px-2 py-1 font-bold text-violet-700">{cartons}</span></td>
                       <td className="px-4 py-3">{formatMoney(sub)}</td>
-                      <td className="px-4 py-3">{tvaRate}%</td>
+                      <td className="px-4 py-3"><span className="rounded-md bg-amber-100 px-2 py-1 font-semibold text-amber-800">{tvaRate}%</span></td>
                       <td className="px-4 py-3 font-bold text-emerald-700">{formatMoney(totalTTC)}</td>
                       <td className="px-4 py-3">
                         <div className="flex items-center gap-1">
@@ -123,8 +129,8 @@ export default function Achats() {
                       </td>
                       <td className="px-4 py-3">
                         <span className={`px-2 py-1 rounded-full text-[10px] font-bold ${
-                          p.status === 'Reçu' ? 'bg-emerald-100 text-emerald-700' :
-                          p.status === 'En attente' ? 'bg-orange-100 text-orange-700' : 'bg-red-100 text-red-700'
+                          p.status === 'Reçu' ? 'bg-emerald-100 text-emerald-700 ring-1 ring-emerald-200' :
+                          p.status === 'En attente' ? 'bg-orange-100 text-orange-700 ring-1 ring-orange-200' : 'bg-red-100 text-red-700 ring-1 ring-red-200'
                         }`}>{p.status}</span>
                       </td>
                       <td className="px-4 py-3">

@@ -2,12 +2,25 @@ import { formatMoney } from '../../utils/format';
 import { daysUntil } from '../../utils/dates';
 import { saleTotal, saleMargin, isCounted, todayStr, SEUIL_STOCK_BAS } from '../../utils/salesStats';
 
-function Card({ label, value, detail, valueClass = 'text-gray-800' }) {
+// Couleur de chaque carte
+const CARD_TONES = {
+  emerald: { box: 'border-emerald-500 bg-emerald-50/60', label: 'text-emerald-800', value: 'text-emerald-700' },
+  sky: { box: 'border-sky-500 bg-sky-50/60', label: 'text-sky-800', value: 'text-sky-700' },
+  violet: { box: 'border-violet-500 bg-violet-50/60', label: 'text-violet-800', value: 'text-violet-700' },
+  teal: { box: 'border-teal-500 bg-teal-50/60', label: 'text-teal-800', value: 'text-teal-700' },
+  indigo: { box: 'border-indigo-500 bg-indigo-50/60', label: 'text-indigo-800', value: 'text-indigo-700' },
+  orange: { box: 'border-orange-500 bg-orange-50/60', label: 'text-orange-800', value: 'text-orange-600' },
+  amber: { box: 'border-amber-500 bg-amber-50/60', label: 'text-amber-800', value: 'text-amber-700' },
+  red: { box: 'border-red-500 bg-red-50/60', label: 'text-red-800', value: 'text-red-600' }
+};
+
+function Card({ label, value, detail, tone = 'emerald', valueClass }) {
+  const t = CARD_TONES[tone] || CARD_TONES.emerald;
   return (
-    <div className="bg-white border border-gray-200 rounded-xl p-4">
-      <span className="block text-xs text-gray-500">{label}</span>
-      <strong className={`block text-xl mt-1 ${valueClass}`}>{value}</strong>
-      {detail && <span className="block text-[11px] text-gray-500 mt-1">{detail}</span>}
+    <div className={`border-2 rounded-xl p-4 ${t.box}`}>
+      <span className={`block text-xs font-semibold ${t.label}`}>{label}</span>
+      <strong className={`block text-xl mt-1 ${valueClass || t.value}`}>{value}</strong>
+      {detail && <span className="block text-[11px] text-gray-600 mt-1">{detail}</span>}
     </div>
   );
 }
@@ -55,34 +68,35 @@ export default function KpiCards({ sales, products }) {
   return (
     <div className="space-y-3">
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <Card label="CA du jour" value={formatMoney(sum(daySales))} detail={`${daySales.length} vente(s) aujourd'hui`} />
-        <Card label="CA du mois" value={formatMoney(sum(monthSales))} detail={`${monthSales.length} vente(s) ce mois`} />
-        <Card label="CA de l'année" value={formatMoney(sum(yearSales))} detail={`${yearSales.length} vente(s) cette année`} />
-        <Card label="Marge estimée (mois)" value={formatMoney(monthMargin)} valueClass="text-emerald-700" detail="Prix de vente − prix d'achat (HT)" />
+        <Card label="CA du jour" value={formatMoney(sum(daySales))} detail={`${daySales.length} vente(s) aujourd'hui`} tone="sky" />
+        <Card label="CA du mois" value={formatMoney(sum(monthSales))} detail={`${monthSales.length} vente(s) ce mois`} tone="violet" />
+        <Card label="CA de l'année" value={formatMoney(sum(yearSales))} detail={`${yearSales.length} vente(s) cette année`} tone="teal" />
+        <Card label="Marge estimée (mois)" value={formatMoney(monthMargin)} tone="emerald" detail="Prix de vente − prix d'achat (HT)" />
       </div>
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <Card
           label="À encaisser (proformas)"
           value={formatMoney(pendingTotal)}
-          valueClass="text-orange-600"
+          tone="orange"
           detail={`${pending.length} proforma(s) en attente · stock non déduit`}
         />
         <Card
           label="Créances clients"
           value={formatMoney(receivable)}
-          valueClass={receivable > 0 ? 'text-red-600' : 'text-gray-800'}
+          tone={receivable > 0 ? 'red' : 'emerald'}
           detail={`${partial.length} vente(s) partiellement payée(s)`}
         />
         <Card
           label="Stock total"
+          tone="indigo"
           value={`${totalCartons} ctn`}
           detail={`${products.length} produit(s) · valeur ${formatMoney(stockValue)}`}
         />
         <Card
           label="Alertes"
           value={`${rupture + low + expired + soon}`}
-          valueClass={rupture + expired > 0 ? 'text-red-600' : 'text-gray-800'}
+          tone={rupture + expired > 0 ? 'red' : low + soon > 0 ? 'amber' : 'emerald'}
           detail={`${rupture} rupture · ${low} stock bas · ${expired} expiré · ${soon} ≤ 30 j`}
         />
       </div>

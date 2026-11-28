@@ -47,8 +47,8 @@ export default function Stock() {
     <div>
       {/* Cartes de statistiques */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-5">
-        <div className="bg-white border border-gray-200 rounded-2xl p-5 shadow-sm flex items-center gap-4">
-          <div className="w-11 h-11 rounded-xl bg-emerald-50 text-emerald-500 flex items-center justify-center">
+        <div className="bg-emerald-50/60 border-2 border-emerald-500 rounded-2xl p-5 shadow-sm flex items-center gap-4">
+          <div className="w-11 h-11 rounded-xl bg-emerald-100 text-emerald-600 flex items-center justify-center">
             <Boxes className="w-5 h-5" />
           </div>
           <div>
@@ -57,8 +57,8 @@ export default function Stock() {
             <small className="text-[10px] text-gray-500">{safeProducts.length} produits</small>
           </div>
         </div>
-        <div className="bg-white border border-gray-200 rounded-2xl p-5 shadow-sm flex items-center gap-4">
-          <div className="w-11 h-11 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center">
+        <div className="bg-sky-50/60 border-2 border-sky-500 rounded-2xl p-5 shadow-sm flex items-center gap-4">
+          <div className="w-11 h-11 rounded-xl bg-sky-100 text-sky-600 flex items-center justify-center">
             <Coins className="w-5 h-5" />
           </div>
           <div>
@@ -67,8 +67,8 @@ export default function Stock() {
             <small className="text-[10px] text-gray-500">Vente: {formatMoney(totalValueSell)}</small>
           </div>
         </div>
-        <div className="bg-white border border-gray-200 rounded-2xl p-5 shadow-sm flex items-center gap-4">
-          <div className="w-11 h-11 rounded-xl bg-orange-50 text-orange-500 flex items-center justify-center">
+        <div className="bg-orange-50/60 border-2 border-orange-500 rounded-2xl p-5 shadow-sm flex items-center gap-4">
+          <div className="w-11 h-11 rounded-xl bg-orange-100 text-orange-600 flex items-center justify-center">
             <AlertTriangle className="w-5 h-5" />
           </div>
           <div>
@@ -77,8 +77,8 @@ export default function Stock() {
             <small className="text-[10px] text-gray-500">Produits &lt; 5 cartons</small>
           </div>
         </div>
-        <div className="bg-white border border-gray-200 rounded-2xl p-5 shadow-sm flex items-center gap-4">
-          <div className="w-11 h-11 rounded-xl bg-red-50 text-red-500 flex items-center justify-center">
+        <div className="bg-red-50/60 border-2 border-red-500 rounded-2xl p-5 shadow-sm flex items-center gap-4">
+          <div className="w-11 h-11 rounded-xl bg-red-100 text-red-600 flex items-center justify-center">
             <Clock className="w-5 h-5" />
           </div>
           <div>
@@ -95,7 +95,7 @@ export default function Stock() {
         <select 
           value={filterType} 
           onChange={(e) => setFilterType(e.target.value)}
-          className="h-10 px-3 bg-white border border-gray-200 rounded-lg text-xs outline-none focus:ring-2 focus:ring-emerald-500"
+          className="h-10 px-3 bg-white border border-emerald-200 rounded-lg text-xs outline-none focus:ring-2 focus:ring-emerald-500"
         >
           <option value="">Tous les types</option>
           <option>Comprimé</option>
@@ -109,28 +109,28 @@ export default function Stock() {
       </div>
 
       {/* Tableau */}
-      <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
+      <div className="bg-white rounded-2xl border border-emerald-100 shadow-sm overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-xs">
-            <thead className="bg-gray-50">
+            <thead className="bg-emerald-600">
               <tr>
-                <th className="px-4 py-3 text-left font-bold text-gray-600">Code</th>
-                <th className="px-4 py-3 text-left font-bold text-gray-600">Produit</th>
+                <th className="px-4 py-3 text-left font-bold text-white">Code</th>
+                <th className="px-4 py-3 text-left font-bold text-white">Produit</th>
                 {/* 👇 NOUVELLE COLONNE TYPE */}
-                <th className="px-4 py-3 text-left font-bold text-gray-600">Type</th>
+                <th className="px-4 py-3 text-left font-bold text-white">Type</th>
                 <th className="px-4 py-3 text-left font-bold text-emerald-800 bg-emerald-100" title="Modifiable depuis la page Lots">Stock</th>
                 <th className="px-4 py-3 text-left font-bold text-orange-800 bg-orange-100" title="Modifiable depuis la page Lots">Promo</th>
                 <th className="px-4 py-3 text-left font-bold text-sky-800 bg-sky-100" title="Modifiable depuis la page Lots">Emplacement</th>
-                <th className="px-4 py-3 text-left font-bold text-gray-600">Péremption</th>
-                <th className="px-4 py-3 text-left font-bold text-gray-600">Valeur</th>
-                <th className="px-4 py-3 text-left font-bold text-gray-600">Statut</th>
+                <th className="px-4 py-3 text-left font-bold text-white">Péremption</th>
+                <th className="px-4 py-3 text-left font-bold text-white">Valeur</th>
+                <th className="px-4 py-3 text-left font-bold text-white">Statut</th>
               </tr>
             </thead>
             <tbody>
               {filtered.length === 0 ? (
                 <tr>
                   <td colSpan={9} className="p-8 text-center text-gray-500">
-                    <Boxes className="w-12 h-12 mx-auto text-gray-300 mb-2" />
+                    <Boxes className="w-12 h-12 mx-auto text-emerald-200 mb-2" />
                     Aucun produit en stock
                   </td>
                 </tr>
@@ -144,9 +144,9 @@ export default function Stock() {
                   const emplacement = p.rayon ? `${p.rayon}-${p.allee}-${p.etagere}` : '—';
                   
                   return (
-                    <tr key={p.id} className="border-t border-gray-100 hover:bg-gray-50">
+                    <tr key={p.id} className="border-t border-emerald-100 odd:bg-white even:bg-emerald-50/40 hover:bg-emerald-100/60 transition-colors">
                       <td className="px-4 py-3 font-mono text-emerald-700 font-bold">{p.id}</td>
-                      <td className="px-4 py-3"><strong>{p.name}</strong></td>
+                      <td className="px-4 py-3"><strong className="text-gray-800">{p.name}</strong></td>
                       {/* 👇 NOUVELLE VALEUR TYPE */}
                       <td className={`px-4 py-3 font-semibold ${typeColor(p.type)}`}>{p.type || '—'}</td>
                       <td className="px-4 py-3 bg-emerald-50">

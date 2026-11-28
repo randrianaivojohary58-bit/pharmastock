@@ -63,10 +63,10 @@ export default function Ventes() {
   };
 
   const getStatusClass = (status) => {
-    if (status === 'Payée') return 'bg-emerald-100 text-emerald-700';
-    if (status === 'En attente') return 'bg-orange-100 text-orange-700';
-    if (status === 'Partielle') return 'bg-yellow-100 text-yellow-700';
-    return 'bg-red-100 text-red-700';
+    if (status === 'Payée') return 'bg-emerald-100 text-emerald-700 ring-1 ring-emerald-200';
+    if (status === 'En attente') return 'bg-orange-100 text-orange-700 ring-1 ring-orange-200';
+    if (status === 'Partielle') return 'bg-yellow-100 text-yellow-700 ring-1 ring-yellow-200';
+    return 'bg-red-100 text-red-700 ring-1 ring-red-200';
   };
 
   return (
@@ -85,41 +85,49 @@ export default function Ventes() {
       />
 
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-5">
-        <MiniStat label="Ventes du mois" value={formatMoney(totalMonth)} />
-        <MiniStat label="Nombre de ventes (mois)" value={monthSales.length} />
-        <MiniStat label="Cartons vendus (mois)" value={cartons} />
-        <MiniStat label="Reste à payer (crédits)" value={formatMoney(totalRest)} />
+        <div className="overflow-hidden rounded-xl border-2 border-emerald-500 bg-emerald-50/60">
+          <MiniStat label="Ventes du mois" value={formatMoney(totalMonth)} />
+        </div>
+        <div className="overflow-hidden rounded-xl border-2 border-sky-500 bg-sky-50/60">
+          <MiniStat label="Nombre de ventes (mois)" value={monthSales.length} />
+        </div>
+        <div className="overflow-hidden rounded-xl border-2 border-violet-500 bg-violet-50/60">
+          <MiniStat label="Cartons vendus (mois)" value={cartons} />
+        </div>
+        <div className="overflow-hidden rounded-xl border-2 border-orange-500 bg-orange-50/60">
+          <MiniStat label="Reste à payer (crédits)" value={formatMoney(totalRest)} />
+        </div>
       </div>
 
       <div className="mb-4">
         <SearchBar value={search} onChange={setSearch} placeholder="Rechercher une vente..." />
       </div>
 
-      <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
+      <div className="bg-white rounded-2xl border border-emerald-100 shadow-sm overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-xs">
-            <thead className="bg-gray-50">
+            <thead className="bg-emerald-600">
               <tr>
-                <th className="px-4 py-3 text-left font-bold text-gray-600">Facture</th>
-                <th className="px-4 py-3 text-left font-bold text-gray-600">Date</th>
-                <th className="px-4 py-3 text-left font-bold text-gray-600">Client</th>
-                <th className="px-4 py-3 text-left font-bold text-gray-600">Type</th>
-                <th className="px-4 py-3 text-left font-bold text-gray-600">Produits</th>
-                <th className="px-4 py-3 text-left font-bold text-gray-600">Cartons</th>
-                <th className="px-4 py-3 text-left font-bold text-gray-600">Total</th>
-                <th className="px-4 py-3 text-left font-bold text-gray-600">Reste à payer</th>
-                <th className="px-4 py-3 text-left font-bold text-gray-600">Paiement</th>
-                <th className="px-4 py-3 text-left font-bold text-gray-600">Échéance</th>
-                <th className="px-4 py-3 text-left font-bold text-gray-600">Utilisateur</th>
-                <th className="px-4 py-3 text-left font-bold text-gray-600">Statut</th>
-                <th className="px-4 py-3 text-center font-bold text-gray-600">Actions</th>
+                <th className="px-4 py-3 text-left font-bold text-white">Facture</th>
+                <th className="px-4 py-3 text-left font-bold text-white">Date</th>
+                <th className="px-4 py-3 text-left font-bold text-white">Client</th>
+                <th className="px-4 py-3 text-left font-bold text-white">Type</th>
+                <th className="px-4 py-3 text-left font-bold text-white">Produits</th>
+                <th className="px-4 py-3 text-left font-bold text-white">Cartons</th>
+                <th className="px-4 py-3 text-left font-bold text-white">Total</th>
+                <th className="px-4 py-3 text-left font-bold text-white">Reste à payer</th>
+                <th className="px-4 py-3 text-left font-bold text-white">Paiement</th>
+                <th className="px-4 py-3 text-left font-bold text-white">Échéance</th>
+                <th className="px-4 py-3 text-left font-bold text-white">Utilisateur</th>
+                <th className="px-4 py-3 text-left font-bold text-white">Statut</th>
+                <th className="px-4 py-3 text-center font-bold text-white">Actions</th>
               </tr>
             </thead>
             <tbody>
               {filtered.length === 0 ? (
                 <tr>
                   <td colSpan={13} className="p-8 text-center text-gray-500">
-                    <DollarSign className="w-12 h-12 mx-auto text-gray-300 mb-2" />
+                    <DollarSign className="w-12 h-12 mx-auto text-emerald-200 mb-2" />
                     Aucune vente enregistrée
                   </td>
                 </tr>
@@ -133,15 +141,15 @@ export default function Ventes() {
                   const cartonsCount = productsList.reduce((a, p) => a + (p.quantity || 0), 0);
 
                   return (
-                    <tr key={sale.id} className="border-t border-gray-100 hover:bg-gray-50">
+                    <tr key={sale.id} className="border-t border-emerald-100 odd:bg-white even:bg-emerald-50/40 hover:bg-emerald-100/60 transition-colors">
                       <td className="px-4 py-3 font-mono text-emerald-700 font-bold">{sale.number}</td>
                       <td className="px-4 py-3">{formatDate(sale.date)}</td>
-                      <td className="px-4 py-3"><strong>{sale.client}</strong></td>
+                      <td className="px-4 py-3"><strong className="text-gray-800">{sale.client}</strong></td>
                       <td className="px-4 py-3">
                         <span className="px-2 py-1 bg-blue-100 text-blue-700 rounded text-[10px] font-bold">{sale.clientType || '—'}</span>
                       </td>
-                      <td className="px-4 py-3 text-gray-600">{productsList.length} produit(s)</td>
-                      <td className="px-4 py-3 font-bold">{cartonsCount}</td>
+                      <td className="px-4 py-3"><span className="rounded-full bg-sky-100 px-2 py-1 text-[10px] font-bold text-sky-700">{productsList.length} produit(s)</span></td>
+                      <td className="px-4 py-3"><span className="rounded-md bg-violet-100 px-2 py-1 font-bold text-violet-700">{cartonsCount}</span></td>
                       <td className="px-4 py-3 font-bold text-emerald-700">{formatMoney(total)}</td>
                       <td className={`px-4 py-3 font-bold ${rest > 0 ? 'text-orange-600' : 'text-gray-400'}`}>
                         {rest > 0 ? formatMoney(rest) : '—'}

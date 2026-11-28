@@ -28,36 +28,42 @@ export default function Creances() {
       <PageHeader title="Créances clients" subtitle="Suivi des paiements et montants dus" />
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-5">
-        <MiniStat label="Total créances" value={formatMoney(total)} />
-        <MiniStat label="En attente" value={formatMoney(pending)} variant="warning" />
-        <MiniStat label="En retard" value={formatMoney(late)} variant="danger" />
+        <div className="overflow-hidden rounded-xl border-2 border-emerald-500 bg-emerald-50/60">
+          <MiniStat label="Total créances" value={formatMoney(total)} />
+        </div>
+        <div className="overflow-hidden rounded-xl border-2 border-orange-500 bg-orange-50/60">
+          <MiniStat label="En attente" value={formatMoney(pending)} variant="warning" />
+        </div>
+        <div className="overflow-hidden rounded-xl border-2 border-red-500 bg-red-50/60">
+          <MiniStat label="En retard" value={formatMoney(late)} variant="danger" />
+        </div>
       </div>
 
-      <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
+      <div className="bg-white rounded-2xl border border-emerald-100 shadow-sm overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-xs">
-            <thead className="bg-gray-50">
+            <thead className="bg-emerald-600">
               <tr>
-                <th className="px-4 py-3 text-left font-bold text-gray-600">Client</th>
-                <th className="px-4 py-3 text-left font-bold text-gray-600">Facture</th>
-                <th className="px-4 py-3 text-left font-bold text-gray-600">Montant</th>
-                <th className="px-4 py-3 text-left font-bold text-gray-600">Échéance</th>
-                <th className="px-4 py-3 text-left font-bold text-gray-600">Statut</th>
-                <th className="px-4 py-3 text-center font-bold text-gray-600">Actions</th>
+                <th className="px-4 py-3 text-left font-bold text-white">Client</th>
+                <th className="px-4 py-3 text-left font-bold text-white">Facture</th>
+                <th className="px-4 py-3 text-left font-bold text-white">Montant</th>
+                <th className="px-4 py-3 text-left font-bold text-white">Échéance</th>
+                <th className="px-4 py-3 text-left font-bold text-white">Statut</th>
+                <th className="px-4 py-3 text-center font-bold text-white">Actions</th>
               </tr>
             </thead>
             <tbody>
               {rows.length === 0 ? (
-                <tr><td colSpan={6} className="p-6 text-center text-gray-500">Aucune créance</td></tr>
+                <tr><td colSpan={6} className="p-6 text-center text-emerald-700">Aucune créance</td></tr>
               ) : rows.map(s => (
-                <tr key={s.id} className="border-t border-gray-100 hover:bg-gray-50">
-                  <td className="px-4 py-3"><strong>{s.client}</strong></td>
+                <tr key={s.id} className="border-t border-emerald-100 odd:bg-white even:bg-emerald-50/40 hover:bg-emerald-100/60 transition-colors">
+                  <td className="px-4 py-3"><strong className="text-gray-800">{s.client}</strong></td>
                   <td className="px-4 py-3 font-mono text-emerald-700">{s.number}</td>
-                  <td className="px-4 py-3 font-bold">{formatMoney(s.montant)}</td>
+                  <td className={`px-4 py-3 font-bold ${s.isLate ? 'text-red-600' : 'text-orange-600'}`}>{formatMoney(s.montant)}</td>
                   <td className="px-4 py-3">{s.echeance ? formatDate(s.echeance) : '—'}</td>
                   <td className="px-4 py-3">
                     <span className={`px-2 py-1 rounded-full text-[10px] font-bold ${
-                      s.isLate ? 'bg-red-100 text-red-700' : 'bg-orange-100 text-orange-700'
+                      s.isLate ? 'bg-red-100 text-red-700 ring-1 ring-red-200' : 'bg-orange-100 text-orange-700 ring-1 ring-orange-200'
                     }`}>{s.isLate ? 'En retard' : 'En attente'}</span>
                   </td>
                   <td className="px-4 py-3">

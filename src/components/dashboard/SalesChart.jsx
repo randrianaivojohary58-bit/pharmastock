@@ -89,13 +89,13 @@ export default function SalesChart({ sales }) {
   const totalPeriod = chartData.reduce((sum, item) => sum + item.ca, 0);
 
   return (
-    <div className="bg-white border border-gray-200 rounded-2xl shadow-sm overflow-hidden flex flex-col h-full">
+    <div className="bg-white border-2 border-emerald-300 rounded-2xl shadow-sm overflow-hidden flex flex-col h-full">
       
       {/* En-tête avec le sélecteur de période */}
-      <div className="p-5 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 border-b border-gray-100">
+      <div className="p-5 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 border-b border-emerald-100 bg-emerald-50">
         <div>
-          <h3 className="text-sm font-bold text-gray-800">Évolution des ventes</h3>
-          <span className="text-xs text-gray-500">Chiffre d'affaires TTC des ventes encaissées</span>
+          <h3 className="text-sm font-bold text-emerald-900">Évolution des ventes</h3>
+          <span className="text-xs text-emerald-700">Chiffre d'affaires TTC des ventes encaissées</span>
         </div>
         
         <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4 w-full sm:w-auto">
@@ -109,7 +109,7 @@ export default function SalesChart({ sales }) {
           <select 
             value={period}
             onChange={(e) => setPeriod(e.target.value)}
-            className="text-xs border border-gray-200 rounded-lg px-3 py-2 bg-gray-50 font-semibold text-gray-700 focus:outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer"
+            className="text-xs border border-emerald-300 rounded-lg px-3 py-2 bg-white font-semibold text-emerald-800 focus:outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer"
           >
             {PERIODS.map(p => (
               <option key={p.value} value={p.value}>{p.label}</option>
@@ -133,7 +133,7 @@ export default function SalesChart({ sales }) {
                   <stop offset="95%" stopColor="#10b981" stopOpacity={0}/>
                 </linearGradient>
               </defs>
-              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f3f4f6" />
+              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#d1fae5" />
               <XAxis 
                 dataKey="date" 
                 axisLine={false} 

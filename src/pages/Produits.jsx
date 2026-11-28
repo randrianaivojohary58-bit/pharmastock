@@ -55,7 +55,7 @@ export default function Produits() {
           <div className="flex gap-2">
           <button
             onClick={() => setImportOpen(true)}
-            className="h-10 px-4 bg-white border border-gray-200 text-gray-700 rounded-lg text-xs font-semibold flex items-center gap-2 hover:bg-gray-50"
+            className="h-10 px-4 bg-white border border-emerald-300 text-emerald-700 rounded-lg text-xs font-semibold flex items-center gap-2 hover:bg-emerald-50"
           >
             <Upload className="w-4 h-4" /> Importer
           </button>
@@ -78,43 +78,43 @@ export default function Produits() {
         <select
           value={filterType}
           onChange={(e) => setFilterType(e.target.value)}
-          className="h-10 px-3 bg-white border border-gray-200 rounded-lg text-xs"
+          className="h-10 px-3 bg-white border border-emerald-200 rounded-lg text-xs focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-200"
         >
           <option value="">Tous les types</option>
           {PRODUCT_TYPES.map(t => <option key={t}>{t}</option>)}
         </select>
       </div>
 
-      <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
+      <div className="bg-white rounded-2xl border border-emerald-100 shadow-sm overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-xs">
-            <thead className="bg-gray-50">
+            <thead className="bg-emerald-600">
               <tr>
-                <th className="px-4 py-3 text-left font-bold text-gray-600">Code</th>
-                <th className="px-4 py-3 text-left font-bold text-gray-600">Produit</th>
-                <th className="px-4 py-3 text-left font-bold text-gray-600">Type</th>
-                <th className="px-4 py-3 text-left font-bold text-gray-600">Cond.</th>
-                <th className="px-4 py-3 text-left font-bold text-gray-600">Prix achat</th>
-                <th className="px-4 py-3 text-left font-bold text-gray-600">Prix vente</th>
-                <th className="px-4 py-3 text-left font-bold text-gray-600">P. Grossiste</th>
-                <th className="px-4 py-3 text-left font-bold text-gray-600">P. Revendeur</th>
+                <th className="px-4 py-3 text-left font-bold text-white">Code</th>
+                <th className="px-4 py-3 text-left font-bold text-white">Produit</th>
+                <th className="px-4 py-3 text-left font-bold text-white">Type</th>
+                <th className="px-4 py-3 text-left font-bold text-white">Cond.</th>
+                <th className="px-4 py-3 text-left font-bold text-white">Prix achat</th>
+                <th className="px-4 py-3 text-left font-bold text-white">Prix vente</th>
+                <th className="px-4 py-3 text-left font-bold text-white">P. Grossiste</th>
+                <th className="px-4 py-3 text-left font-bold text-white">P. Revendeur</th>
                 <th className="px-4 py-3 text-left font-bold text-emerald-800 bg-emerald-100" title="Modifiable depuis la page Lots">Stock</th>
                 <th className="px-4 py-3 text-left font-bold text-orange-800 bg-orange-100" title="Modifiable depuis la page Lots">Promo</th>
                 <th className="px-4 py-3 text-left font-bold text-sky-800 bg-sky-100" title="Modifiable depuis la page Lots">Emplacement</th>
-                <th className="px-4 py-3 text-center font-bold text-gray-600">Actions</th>
+                <th className="px-4 py-3 text-center font-bold text-white">Actions</th>
               </tr>
             </thead>
             <tbody>
               {filtered.map(p => (
                 <tr
                   key={p.id}
-                  className="border-t border-gray-100 hover:bg-gray-50"
+                  className="border-t border-emerald-100 odd:bg-white even:bg-emerald-50/40 hover:bg-emerald-100/60 transition-colors"
                 >
                   <td className="px-4 py-3 font-mono text-emerald-700 font-bold">
                     {p.id}
                   </td>
                   <td className="px-4 py-3">
-                    <strong>{p.name}</strong>
+                    <strong className="text-gray-800">{p.name}</strong>
                   </td>
                   <td className={`px-4 py-3 font-semibold ${typeColor(p.type)}`}>{p.type || '—'}</td>
                   <td className="px-4 py-3">
@@ -123,7 +123,7 @@ export default function Produits() {
                     </span>
                   </td>
                   <td className="px-4 py-3">{formatMoney(p.buyPrice)}</td>
-                  <td className="px-4 py-3 font-bold">{formatMoney(p.price)}</td>
+                  <td className="px-4 py-3 font-bold text-emerald-700">{formatMoney(p.price)}</td>
                   <td className="px-4 py-3 text-gray-600">
                     {formatMoney(p.priceGrossiste || p.price)}
                   </td>

@@ -74,39 +74,39 @@ export default function Inventaires() {
         }
       />
 
-      <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
+      <div className="bg-white rounded-2xl border border-emerald-100 shadow-sm overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-xs">
-            <thead className="bg-gray-50">
+            <thead className="bg-emerald-600">
               <tr>
-                <th className="px-4 py-3 text-left font-bold text-gray-600">Référence</th>
-                <th className="px-4 py-3 text-left font-bold text-gray-600">Date</th>
-                <th className="px-4 py-3 text-left font-bold text-gray-600">Produit</th>
-                <th className="px-4 py-3 text-left font-bold text-gray-600">Théorique</th>
-                <th className="px-4 py-3 text-left font-bold text-gray-600">Physique</th>
-                <th className="px-4 py-3 text-left font-bold text-gray-600">Écart</th>
-                <th className="px-4 py-3 text-left font-bold text-gray-600">Utilisateur</th>
-                <th className="px-4 py-3 text-center font-bold text-gray-600">Actions</th>
+                <th className="px-4 py-3 text-left font-bold text-white">Référence</th>
+                <th className="px-4 py-3 text-left font-bold text-white">Date</th>
+                <th className="px-4 py-3 text-left font-bold text-white">Produit</th>
+                <th className="px-4 py-3 text-left font-bold text-white">Théorique</th>
+                <th className="px-4 py-3 text-left font-bold text-white">Physique</th>
+                <th className="px-4 py-3 text-left font-bold text-white">Écart</th>
+                <th className="px-4 py-3 text-left font-bold text-white">Utilisateur</th>
+                <th className="px-4 py-3 text-center font-bold text-white">Actions</th>
               </tr>
             </thead>
             <tbody>
               {inventories.length === 0 ? (
                 <tr>
                   <td colSpan={8} className="p-8 text-center text-gray-500">
-                    <ClipboardList className="w-12 h-12 mx-auto text-gray-300 mb-2" />
+                    <ClipboardList className="w-12 h-12 mx-auto text-emerald-200 mb-2" />
                     Aucun inventaire enregistré
                   </td>
                 </tr>
               ) : (
                 inventories.map(i => (
-                  <tr key={i.id} className="border-t border-gray-100 hover:bg-gray-50">
+                  <tr key={i.id} className="border-t border-emerald-100 odd:bg-white even:bg-emerald-50/40 hover:bg-emerald-100/60 transition-colors">
                     <td className="px-4 py-3 font-mono text-emerald-700 font-bold">{i.reference}</td>
                     <td className="px-4 py-3">{formatDate(i.date_inventaire)}</td>
-                    <td className="px-4 py-3"><strong>{i.produit?.nom || 'Produit supprimé'}</strong></td>
-                    <td className="px-4 py-3">{i.stock_theorique}</td>
-                    <td className="px-4 py-3">{i.stock_physique}</td>
+                    <td className="px-4 py-3"><strong className="text-gray-800">{i.produit?.nom || 'Produit supprimé'}</strong></td>
+                    <td className="px-4 py-3"><span className="rounded-md bg-sky-100 px-2 py-1 font-semibold text-sky-700">{i.stock_theorique}</span></td>
+                    <td className="px-4 py-3"><span className="rounded-md bg-violet-100 px-2 py-1 font-semibold text-violet-700">{i.stock_physique}</span></td>
                     <td className={`px-4 py-3 font-bold ${
-                      i.ecart < 0 ? 'text-red-600' : i.ecart > 0 ? 'text-emerald-600' : 'text-gray-500'
+                      i.ecart < 0 ? 'text-red-600' : i.ecart > 0 ? 'text-emerald-600' : 'text-slate-500'
                     }`}>{i.ecart > 0 ? '+' : ''}{i.ecart}</td>
                     <td className="px-4 py-3">{i.user_name || 'Inconnu'}</td>
                     <td className="px-4 py-3">
@@ -126,8 +126,8 @@ export default function Inventaires() {
       {/* MODALE NOUVEL INVENTAIRE */}
       {modalOpen && (
         <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6">
-            <h2 className="text-lg font-bold mb-4">Nouvel Inventaire</h2>
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 border-t-4 border-emerald-500 shadow-xl">
+            <h2 className="text-lg font-bold mb-4 text-emerald-800">Nouvel Inventaire</h2>
             
             <div className="space-y-4">
               <div>
@@ -135,7 +135,7 @@ export default function Inventaires() {
                 <select 
                   value={form.productId} 
                   onChange={(e) => handleProductChange(e.target.value)}
-                  className="w-full h-10 px-3 border border-gray-200 rounded-lg text-xs"
+                  className="w-full h-10 px-3 border border-emerald-200 rounded-lg text-xs focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-200"
                 >
                   <option value="">Sélectionner un produit</option>
                   {products.map(p => (
@@ -147,17 +147,17 @@ export default function Inventaires() {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-medium mb-1">Stock Théorique</label>
-                  <input type="number" value={form.theoretical} disabled className="w-full h-10 px-3 border border-gray-200 rounded-lg text-xs bg-gray-50" />
+                  <input type="number" value={form.theoretical} disabled className="w-full h-10 px-3 border border-sky-200 rounded-lg text-xs bg-sky-50 text-sky-800" />
                 </div>
                 <div>
                   <label className="block text-xs font-medium mb-1">Stock Physique *</label>
-                  <input type="number" value={form.physical} onChange={(e) => setForm({ ...form, physical: Number(e.target.value) })} className="w-full h-10 px-3 border border-gray-200 rounded-lg text-xs" />
+                  <input type="number" value={form.physical} onChange={(e) => setForm({ ...form, physical: Number(e.target.value) })} className="w-full h-10 px-3 border border-emerald-200 rounded-lg text-xs focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-200" />
                 </div>
               </div>
 
               {form.productId && (
                 <div className={`p-3 rounded-lg text-xs font-bold text-center ${
-                  gap < 0 ? 'bg-red-50 text-red-700' : gap > 0 ? 'bg-emerald-50 text-emerald-700' : 'bg-gray-50 text-gray-600'
+                  gap < 0 ? 'bg-red-50 text-red-700 border border-red-200' : gap > 0 ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-slate-50 text-slate-600 border border-slate-200'
                 }`}>
                   Écart : {gap > 0 ? '+' : ''}{gap} carton(s)
                 </div>
@@ -165,8 +165,8 @@ export default function Inventaires() {
             </div>
 
             <div className="flex justify-end gap-2 mt-6">
-              <button onClick={() => setModalOpen(false)} className="px-4 py-2 border border-gray-200 rounded-lg text-xs">Annuler</button>
-              <button onClick={handleSave} className="px-4 py-2 bg-emerald-600 text-white rounded-lg text-xs">Enregistrer</button>
+              <button onClick={() => setModalOpen(false)} className="px-4 py-2 border border-emerald-300 text-emerald-700 rounded-lg text-xs hover:bg-emerald-50">Annuler</button>
+              <button onClick={handleSave} className="px-4 py-2 bg-emerald-600 text-white rounded-lg text-xs hover:bg-emerald-700">Enregistrer</button>
             </div>
           </div>
         </div>

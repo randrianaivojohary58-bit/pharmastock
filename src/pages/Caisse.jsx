@@ -4,10 +4,26 @@ import PageHeader from '../components/common/PageHeader';
 import SaleModal from '../components/modals/SaleModal';
 import InvoiceModal from '../components/modals/InvoiceModal';
 import TicketModal from '../components/modals/TicketModal';
-import { Receipt, DollarSign, FileText, Search, User, Calendar, Star, Clock } from 'lucide-react';
+import { Receipt, FileText, Search, Star } from 'lucide-react';
 import { formatMoney } from '../utils/format';
 import { formatDate } from '../utils/dates';
 import { saleTotal, saleRest, isOverdue, CREDIT_DAYS } from '../utils/salesStats';
+
+const TABS = [
+  { id: 'pending', label: 'À encaisser' },
+  { id: 'credit', label: 'Crédits' },
+  { id: 'paid', label: 'Historique' }
+];
+
+const PERIODS = [
+  { id: 'today', label: "Aujourd'hui" },
+  { id: 'week', label: 'Cette semaine' },
+  { id: 'month', label: 'Ce mois' },
+  { id: 'all', label: 'Tout' }
+];
+
+const TH = 'px-4 py-3 text-left font-bold text-white';
+const TH_R = 'px-4 py-3 text-right font-bold text-white';
 
 export default function Caisse() {
   const { sales, clients } = useData();
@@ -19,27 +35,20 @@ export default function Caisse() {
   const [invoiceOpen, setInvoiceOpen] = useState(false);
   const [ticketOpen, setTicketOpen] = useState(false);
 
-  // États de recherche
-  const [searchPending, setSearchPending] = useState('');
-  const [searchCredit, setSearchCredit] = useState('');
-  const [searchPaid, setSearchPaid] = useState('');
+  const [tab, setTab] = useState('pending');
+  const [search, setSearch] = useState('');
+  const [periodFilter, setPeriodFilter] = useState('all');
 
-  // État du filtre de période
-  const [periodFilter, setPeriodFilter] = useState('all'); // 'all', 'today', 'week', 'month'
-
-  // Fonction utilitaire pour vérifier si une date correspond à la période choisie
+  // Vérifie si une date correspond à la période choisie
   const isDateInPeriod = (dateString) => {
     if (periodFilter === 'all') return true;
 
     const date = new Date(dateString);
     const now = new Date();
-
     const d = new Date(date.getFullYear(), date.getMonth(), date.getDate());
     const n = new Date(now.getFullYear(), now.getMonth(), now.getDate());
 
-    if (periodFilter === 'today') {
-      return d.getTime() === n.getTime();
-    }
+    if (periodFilter === 'today') return d.getTime() === n.getTime();
 
     if (periodFilter === 'week') {
       const day = n.getDay() || 7;
@@ -55,34 +64,38 @@ export default function Caisse() {
     return true;
   };
 
-  const matches = (sale, q) =>
-    (sale.number || '').toLowerCase().includes(q.toLowerCase()) ||
-    (sale.client || '').toLowerCase().includes(q.toLowerCase()) ||
-    (sale.userName || '').toLowerCase().includes(q.toLowerCase());
+  const q = search.trim().toLowerCase();
+  const matches = (sale) =>
+    !q ||
+    (sale.number || '').toLowerCase().includes(q) ||
+    (sale.client || '').toLowerCase().includes(q) ||
+    (sale.userName || '').toLowerCase().includes(q);
 
   // --- Infos client fidèle / retards ---
   const isFideleSale = (sale) => !!clients.find(c => c.name === sale.client)?.fidele;
   const clientOverdueCount = (sale) => sales.filter(s => s.client === sale.client && isOverdue(s)).length;
 
-  // --- SECTION 1 : PROFORMAS À VALIDER (stock non déduit) ---
-  const pendingSales = sales.filter(s => s.status === 'En attente' && isDateInPeriod(s.date));
-  const filteredPendingSales = pendingSales.filter(s => matches(s, searchPending));
+  // --- Listes ---
+  // 1. Proformas à valider (stock non déduit)
+  const pendingAll = sales.filter(s => s.status === 'En attente' && isDateInPeriod(s.date));
+  const pendingSales = pendingAll
+    .filter(matches)
+    .sort((a, b) => new Date(b.date) - new Date(a.date));
 
-  // --- SECTION 2 : CRÉDITS À ENCAISSER (déjà livrés, reste à payer) ---
-  // Le filtre de période ne s'applique pas : une dette impayée doit toujours rester visible
-  const creditSales = sales
+  // 2. Crédits à encaisser : le filtre de période ne s'applique pas (une dette doit rester visible)
+  const creditAll = sales
     .filter(s => s.status === 'Partielle')
     .sort((a, b) => (a.echeance || '9999').localeCompare(b.echeance || '9999'));
-  const filteredCreditSales = creditSales.filter(s => matches(s, searchCredit));
-  const totalCreditRest = creditSales.reduce((a, s) => a + saleRest(s), 0);
+  const creditSales = creditAll.filter(matches);
+  const totalCreditRest = creditAll.reduce((a, s) => a + saleRest(s), 0);
 
-  // --- SECTION 3 : HISTORIQUE ---
-  const paidSales = sales.filter(s => {
-    if (s.status !== 'Payée') return false;
-    if (periodFilter === 'today' || periodFilter === 'all') return true;
-    return isDateInPeriod(s.date);
-  });
-  const filteredPaidSales = paidSales.filter(s => matches(s, searchPaid));
+  // 3. Historique des ventes payées
+  const paidAll = sales.filter(s => s.status === 'Payée' && isDateInPeriod(s.date));
+  const paidSales = paidAll
+    .filter(matches)
+    .sort((a, b) => new Date(b.date) - new Date(a.date));
+
+  const counts = { pending: pendingSales.length, credit: creditSales.length, paid: paidSales.length };
 
   const handleOpenCaisse = (sale = null, credit = false) => {
     setEditSale(sale);
@@ -93,257 +106,255 @@ export default function Caisse() {
   const handleSaleComplete = (saleData, docType) => {
     setLastSale(saleData);
     setModalOpen(false);
-
-    if (docType === 'Ticket') {
-      setTicketOpen(true);
-    } else {
-      setInvoiceOpen(true);
-    }
+    if (docType === 'Ticket') setTicketOpen(true);
+    else setInvoiceOpen(true);
   };
 
-  return (
-    <div className="max-w-6xl mx-auto pb-10">
-      <PageHeader title="Espace Caisse" subtitle="Encaissement, crédits et tickets" />
+  const emptyRow = (cols, text) => (
+    <tr>
+      <td colSpan={cols} className="p-8 text-center text-gray-500">{text}</td>
+    </tr>
+  );
 
-      {/* BARRE DE FILTRAGE PAR PÉRIODE */}
-      <div className="bg-white rounded-2xl p-4 border border-gray-200 shadow-sm mt-6 flex flex-col sm:flex-row items-center justify-between gap-3">
-        <div className="flex items-center gap-2 text-sm font-bold text-gray-700">
-          <Calendar className="w-4 h-4 text-emerald-600" />
-          Période :
+  const noResult = search || (tab !== 'credit' && periodFilter !== 'all') ? 'Aucun résultat pour ces critères' : null;
+
+  return (
+    <div className="w-full pb-10">
+      <PageHeader title="Caisse" subtitle="Encaissement des ventes" />
+
+      {/* Résumé */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-5">
+        <div className="bg-orange-50/60 border-2 border-orange-500 rounded-xl p-4">
+          <span className="block text-xs font-semibold text-orange-800">À encaisser</span>
+          <strong className="block text-xl mt-1 text-orange-600">
+            {formatMoney(pendingAll.reduce((a, s) => a + saleTotal(s), 0))}
+          </strong>
+          <span className="block text-[11px] text-gray-500 mt-1">{pendingAll.length} vente(s) en attente</span>
         </div>
-        <div className="flex flex-wrap gap-2">
-          {[
-            { id: 'today', label: "Aujourd'hui" },
-            { id: 'week', label: "Cette semaine" },
-            { id: 'month', label: "Ce mois" },
-            { id: 'all', label: "Tout" }
-          ].map(p => (
+        <div className="bg-red-50/60 border-2 border-red-500 rounded-xl p-4">
+          <span className="block text-xs font-semibold text-red-800">Crédits restants</span>
+          <strong className={`block text-xl mt-1 ${totalCreditRest > 0 ? 'text-red-600' : 'text-gray-800'}`}>
+            {formatMoney(totalCreditRest)}
+          </strong>
+          <span className="block text-[11px] text-gray-500 mt-1">{creditAll.length} vente(s) à solder</span>
+        </div>
+        <div className="bg-emerald-50/60 border-2 border-emerald-500 rounded-xl p-4">
+          <span className="block text-xs font-semibold text-emerald-800">Encaissé</span>
+          <strong className="block text-xl mt-1 text-emerald-700">
+            {formatMoney(paidAll.reduce((a, s) => a + saleTotal(s), 0))}
+          </strong>
+          <span className="block text-[11px] text-gray-500 mt-1">
+            {paidAll.length} vente(s) · {PERIODS.find(p => p.id === periodFilter)?.label.toLowerCase()}
+          </span>
+        </div>
+      </div>
+
+      {/* Onglets + recherche + période */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 mb-4">
+        <div className="flex gap-1 bg-emerald-50 border border-emerald-100 p-1 rounded-lg self-start">
+          {TABS.map(t => (
             <button
-              key={p.id}
-              onClick={() => setPeriodFilter(p.id)}
-              className={`px-4 py-2 rounded-lg text-xs font-semibold transition-colors ${
-                periodFilter === p.id
-                  ? 'bg-emerald-600 text-white shadow-md'
-                  : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+              key={t.id}
+              onClick={() => setTab(t.id)}
+              className={`px-4 py-2 rounded-md text-xs font-semibold transition-colors ${
+                tab === t.id ? 'bg-emerald-600 text-white shadow-sm' : 'text-emerald-800 hover:bg-emerald-100'
               }`}
             >
-              {p.label}
+              {t.label} <span className={tab === t.id ? 'text-emerald-100 font-normal' : 'text-emerald-500 font-normal'}>({counts[t.id]})</span>
             </button>
           ))}
         </div>
+
+        <div className="flex gap-2">
+          <div className="relative">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-emerald-500" />
+            <input
+              type="text"
+              placeholder="Rechercher (facture, client...)"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="h-10 pl-9 pr-3 w-full sm:w-72 bg-white border border-emerald-200 rounded-lg text-xs outline-none focus:ring-2 focus:ring-emerald-500"
+            />
+          </div>
+          <select
+            value={periodFilter}
+            onChange={(e) => setPeriodFilter(e.target.value)}
+            className="h-10 px-3 bg-white border border-emerald-200 rounded-lg text-xs focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-200"
+          >
+            {PERIODS.map(p => <option key={p.id} value={p.id}>{p.label}</option>)}
+          </select>
+        </div>
       </div>
 
-      <div className="space-y-6 mt-6">
+      <div className="bg-white rounded-2xl border border-emerald-100 shadow-sm overflow-hidden">
+        <div className="overflow-x-auto">
 
-        {/* SECTION 1 : PROFORMAS À VALIDER */}
-        <div className="bg-white rounded-3xl p-6 border border-orange-200 shadow-sm relative overflow-hidden">
-          <div className="absolute top-0 left-0 w-1 h-full bg-orange-400"></div>
+          {/* ===== À ENCAISSER ===== */}
+          {tab === 'pending' && (
+            <table className="w-full text-xs">
+              <thead className="bg-emerald-600">
+                <tr>
+                  <th className={TH}>Facture</th>
+                  <th className={TH}>Date</th>
+                  <th className={TH}>Client</th>
+                  <th className={TH}>Magasinier</th>
+                  <th className={TH_R}>Total</th>
+                  <th className="px-4 py-3 text-center font-bold text-white">Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {pendingSales.length === 0
+                  ? emptyRow(6, noResult || 'Aucune vente en attente')
+                  : pendingSales.map(sale => {
+                      const fidele = isFideleSale(sale);
+                      const late = clientOverdueCount(sale);
+                      const canCredit = fidele && late === 0;
+                      return (
+                        <tr key={sale.id} className="border-t border-emerald-100 odd:bg-white even:bg-emerald-50/40 hover:bg-emerald-100/60 transition-colors">
+                          <td className="px-4 py-3 font-mono text-emerald-700 font-bold">{sale.number}</td>
+                          <td className="px-4 py-3">{formatDate(sale.date)}</td>
+                          <td className="px-4 py-3">
+                            <strong className="text-gray-800">{sale.client}</strong>
+                            {fidele && <Star className="inline w-3 h-3 ml-1 text-yellow-500 fill-yellow-500" />}
+                            {fidele && late > 0 && (
+                              <span className="block text-[10px] font-bold text-red-600">
+                                Crédit bloqué : {late} facture(s) en retard
+                              </span>
+                            )}
+                          </td>
+                          <td className="px-4 py-3 text-gray-600">{sale.userName || '—'}</td>
+                          <td className="px-4 py-3 text-right font-bold">{formatMoney(saleTotal(sale))}</td>
+                          <td className="px-4 py-3">
+                            <div className="flex justify-center gap-2">
+                              {fidele && (
+                                <button
+                                  onClick={() => handleOpenCaisse(sale, true)}
+                                  disabled={!canCredit}
+                                  title={canCredit ? `Livrer maintenant, paiement sous ${CREDIT_DAYS} jours` : 'Ce client a des factures en retard'}
+                                  className="px-3 py-1.5 border border-emerald-300 text-emerald-700 rounded-lg text-xs font-semibold hover:bg-emerald-50 disabled:opacity-40 disabled:cursor-not-allowed"
+                                >
+                                  Crédit {CREDIT_DAYS} j
+                                </button>
+                              )}
+                              <button
+                                onClick={() => handleOpenCaisse(sale)}
+                                className="px-3 py-1.5 bg-emerald-600 text-white rounded-lg text-xs font-semibold hover:bg-emerald-700"
+                              >
+                                Encaisser
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+              </tbody>
+            </table>
+          )}
 
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
-            <div>
-              <h3 className="text-sm font-bold text-orange-800 flex items-center gap-2">
-                <Receipt className="w-4 h-4" /> Proformas à valider ({filteredPendingSales.length})
-              </h3>
-              <p className="text-[10px] text-orange-700 mt-0.5">Le stock est déduit à la validation (paiement ou crédit)</p>
-            </div>
+          {/* ===== CRÉDITS ===== */}
+          {tab === 'credit' && (
+            <table className="w-full text-xs">
+              <thead className="bg-emerald-600">
+                <tr>
+                  <th className={TH}>Facture</th>
+                  <th className={TH}>Client</th>
+                  <th className={TH_R}>Total</th>
+                  <th className={TH_R}>Payé</th>
+                  <th className={TH_R}>Reste à payer</th>
+                  <th className={TH}>Échéance</th>
+                  <th className="px-4 py-3 text-center font-bold text-white">Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {creditSales.length === 0
+                  ? emptyRow(7, noResult || 'Aucun crédit en cours')
+                  : creditSales.map(sale => {
+                      const late = isOverdue(sale);
+                      return (
+                        <tr key={sale.id} className="border-t border-emerald-100 odd:bg-white even:bg-emerald-50/40 hover:bg-emerald-100/60 transition-colors">
+                          <td className="px-4 py-3 font-mono text-emerald-700 font-bold">{sale.number}</td>
+                          <td className="px-4 py-3"><strong className="text-gray-800">{sale.client}</strong></td>
+                          <td className="px-4 py-3 text-right">{formatMoney(saleTotal(sale))}</td>
+                          <td className="px-4 py-3 text-right text-gray-600">{formatMoney(sale.paid || 0)}</td>
+                          <td className={`px-4 py-3 text-right font-bold ${late ? 'text-red-600' : 'text-orange-600'}`}>
+                            {formatMoney(saleRest(sale))}
+                          </td>
+                          <td className="px-4 py-3">
+                            {sale.echeance ? (
+                              <span className={late ? 'text-red-600 font-bold' : 'text-gray-600'}>
+                                {formatDate(sale.echeance)}{late ? ' (retard)' : ''}
+                              </span>
+                            ) : (
+                              <span className="text-gray-400">—</span>
+                            )}
+                          </td>
+                          <td className="px-4 py-3 text-center">
+                            <button
+                              onClick={() => handleOpenCaisse(sale)}
+                              className="px-3 py-1.5 bg-emerald-600 text-white rounded-lg text-xs font-semibold hover:bg-emerald-700"
+                            >
+                              Encaisser
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+              </tbody>
+            </table>
+          )}
 
-            <div className="relative">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-              <input
-                type="text"
-                placeholder="Rechercher (Facture, Client...)"
-                value={searchPending}
-                onChange={(e) => setSearchPending(e.target.value)}
-                className="h-9 pl-9 pr-3 w-full sm:w-72 bg-orange-50 border border-orange-100 rounded-lg text-xs outline-none focus:ring-2 focus:ring-orange-300 transition-all text-gray-700"
-              />
-            </div>
-          </div>
-
-          <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
-            {filteredPendingSales.length === 0 ? (
-              <div className="flex flex-col items-center justify-center py-8 text-gray-400">
-                <Receipt className="w-8 h-8 mb-2 opacity-50" />
-                <p className="text-xs">{searchPending || periodFilter !== 'all' ? "Aucun résultat pour ces critères" : "Aucune proforma en attente"}</p>
-              </div>
-            ) : (
-              filteredPendingSales.map(sale => {
-                const fidele = isFideleSale(sale);
-                const late = clientOverdueCount(sale);
-                const canCredit = fidele && late === 0;
-                return (
-                  <div key={sale.id} className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-2 p-3 bg-orange-50 rounded-xl border border-orange-100 hover:bg-orange-100 transition-colors">
-                    <div>
-                      <strong className="block text-xs text-orange-900">{sale.number}</strong>
-                      <span className="text-[10px] text-orange-700 flex items-center gap-1 flex-wrap">
-                        {sale.client}
-                        {fidele && <Star className="w-3 h-3 text-yellow-500 fill-yellow-500" />}
-                        — Magasinier: {sale.userName}
-                      </span>
-                      {fidele && late > 0 && (
-                        <span className="text-[10px] font-bold text-red-600">Crédit bloqué : {late} facture(s) en retard</span>
-                      )}
-                    </div>
-                    <div className="text-right flex items-center gap-2">
-                      <strong className="block text-sm text-orange-900 mr-1">{formatMoney(saleTotal(sale))}</strong>
-                      {fidele && (
-                        <button
-                          onClick={() => handleOpenCaisse(sale, true)}
-                          disabled={!canCredit}
-                          title={canCredit ? `Livrer maintenant, paiement sous ${CREDIT_DAYS} jours` : 'Ce client a des factures en retard'}
-                          className="px-3 py-1.5 bg-yellow-100 text-yellow-800 border border-yellow-300 rounded-lg text-xs font-bold hover:bg-yellow-200 disabled:opacity-40 disabled:cursor-not-allowed"
-                        >
-                          Crédit {CREDIT_DAYS} j
-                        </button>
-                      )}
-                      <button
-                        onClick={() => handleOpenCaisse(sale)}
-                        className="px-3 py-1.5 bg-orange-500 text-white rounded-lg text-xs font-bold hover:bg-orange-600 shadow-sm"
-                      >
-                        Encaisser
-                      </button>
-                    </div>
-                  </div>
-                );
-              })
-            )}
-          </div>
-        </div>
-
-        {/* SECTION 2 : CRÉDITS À ENCAISSER */}
-        <div className="bg-white rounded-3xl p-6 border border-yellow-200 shadow-sm relative overflow-hidden">
-          <div className="absolute top-0 left-0 w-1 h-full bg-yellow-400"></div>
-
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
-            <div>
-              <h3 className="text-sm font-bold text-yellow-800 flex items-center gap-2">
-                <Clock className="w-4 h-4" /> Crédits à encaisser ({filteredCreditSales.length})
-              </h3>
-              <p className="text-[10px] text-yellow-700 mt-0.5">
-                Marchandise déjà livrée · reste à payer total : <strong>{formatMoney(totalCreditRest)}</strong>
-              </p>
-            </div>
-
-            <div className="relative">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-              <input
-                type="text"
-                placeholder="Rechercher (Facture, Client...)"
-                value={searchCredit}
-                onChange={(e) => setSearchCredit(e.target.value)}
-                className="h-9 pl-9 pr-3 w-full sm:w-72 bg-yellow-50 border border-yellow-100 rounded-lg text-xs outline-none focus:ring-2 focus:ring-yellow-300 transition-all text-gray-700"
-              />
-            </div>
-          </div>
-
-          <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
-            {filteredCreditSales.length === 0 ? (
-              <div className="flex flex-col items-center justify-center py-8 text-gray-400">
-                <Clock className="w-8 h-8 mb-2 opacity-50" />
-                <p className="text-xs">{searchCredit ? "Aucun résultat pour ces critères" : "Aucun crédit en cours"}</p>
-              </div>
-            ) : (
-              filteredCreditSales.map(sale => {
-                const late = isOverdue(sale);
-                return (
-                  <div key={sale.id} className={`flex flex-col sm:flex-row sm:justify-between sm:items-center gap-2 p-3 rounded-xl border transition-colors ${
-                    late ? 'bg-red-50 border-red-200 hover:bg-red-100' : 'bg-yellow-50 border-yellow-100 hover:bg-yellow-100'
-                  }`}>
-                    <div>
-                      <strong className="block text-xs text-gray-900">{sale.number}</strong>
-                      <span className="text-[10px] text-gray-700">
-                        {sale.client} — Total {formatMoney(saleTotal(sale))} · Payé {formatMoney(sale.paid || 0)}
-                      </span>
-                      <span className={`block text-[10px] font-bold ${late ? 'text-red-600' : 'text-yellow-700'}`}>
-                        {sale.echeance ? `Échéance : ${formatDate(sale.echeance)}${late ? ' — EN RETARD' : ''}` : 'Sans échéance'}
-                      </span>
-                    </div>
-                    <div className="text-right flex items-center gap-3">
-                      <div>
-                        <span className="block text-[10px] text-gray-500">Reste à payer</span>
-                        <strong className={`block text-sm ${late ? 'text-red-700' : 'text-yellow-800'}`}>{formatMoney(saleRest(sale))}</strong>
-                      </div>
-                      <button
-                        onClick={() => handleOpenCaisse(sale)}
-                        className="px-3 py-1.5 bg-emerald-600 text-white rounded-lg text-xs font-bold hover:bg-emerald-700 shadow-sm"
-                      >
-                        Encaisser
-                      </button>
-                    </div>
-                  </div>
-                );
-              })
-            )}
-          </div>
-        </div>
-
-        {/* SECTION 3 : HISTORIQUE DES ENCAISSEMENTS */}
-        <div className="bg-white rounded-3xl p-6 border border-gray-200 shadow-sm">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
-            <h3 className="text-sm font-bold text-gray-800 flex items-center gap-2">
-              <DollarSign className="w-4 h-4 text-emerald-600" /> Historique des encaissements ({filteredPaidSales.length})
-            </h3>
-
-            <div className="relative">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-              <input
-                type="text"
-                placeholder="Rechercher (Facture, Client, Caissier...)"
-                value={searchPaid}
-                onChange={(e) => setSearchPaid(e.target.value)}
-                className="h-9 pl-9 pr-3 w-full sm:w-72 bg-gray-50 border border-gray-200 rounded-lg text-xs outline-none focus:ring-2 focus:ring-emerald-300 transition-all text-gray-700"
-              />
-            </div>
-          </div>
-
-          {filteredPaidSales.length === 0 ? (
-            <p className="text-xs text-gray-500 py-4 text-center">
-              {searchPaid || periodFilter !== 'all' ? "Aucun résultat pour ces critères" : "Aucune vente encaissée"}
-            </p>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 max-h-96 overflow-y-auto">
-              {filteredPaidSales.map(sale => (
-                <div key={sale.id} className="flex flex-col justify-between p-4 bg-gray-50 rounded-xl border border-gray-100 hover:bg-gray-100 transition-colors">
-                  <div className="flex justify-between items-start mb-2">
-                    <div>
-                      <strong className="block text-xs text-emerald-700">{sale.number}</strong>
-                      <span className="text-[10px] text-gray-500">{formatDate(sale.date)}</span>
-                    </div>
-                    <span className="px-2 py-0.5 bg-emerald-100 text-emerald-700 text-[10px] font-bold rounded-full">Payée</span>
-                  </div>
-
-                  <div className="mb-3">
-                    <span className="text-xs font-semibold text-gray-800">{sale.client}</span>
-                    <div className="flex items-center gap-1 mt-1 text-[10px] text-gray-500">
-                      <User className="w-3 h-3" /> Encaissé par : {sale.userName || 'Inconnu'}
-                    </div>
-                  </div>
-
-                  <div className="flex items-center justify-between border-t border-gray-200 pt-2">
-                    <strong className="text-sm text-gray-800">{formatMoney(saleTotal(sale))}</strong>
-                    <div className="flex gap-1">
-                      <button
-                        onClick={() => { setLastSale(sale); setInvoiceOpen(true); }}
-                        className="p-1.5 bg-blue-50 text-blue-600 rounded hover:bg-blue-100"
-                        title="Voir Facture"
-                      >
-                        <FileText className="w-4 h-4" />
-                      </button>
-                      <button
-                        onClick={() => { setLastSale(sale); setTicketOpen(true); }}
-                        className="p-1.5 bg-purple-50 text-purple-600 rounded hover:bg-purple-100"
-                        title="Voir Ticket"
-                      >
-                        <Receipt className="w-4 h-4" />
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
+          {/* ===== HISTORIQUE ===== */}
+          {tab === 'paid' && (
+            <table className="w-full text-xs">
+              <thead className="bg-emerald-600">
+                <tr>
+                  <th className={TH}>Facture</th>
+                  <th className={TH}>Date</th>
+                  <th className={TH}>Client</th>
+                  <th className={TH}>Encaissé par</th>
+                  <th className={TH_R}>Total</th>
+                  <th className="px-4 py-3 text-center font-bold text-white">Documents</th>
+                </tr>
+              </thead>
+              <tbody>
+                {paidSales.length === 0
+                  ? emptyRow(6, noResult || 'Aucune vente encaissée')
+                  : paidSales.map(sale => (
+                      <tr key={sale.id} className="border-t border-emerald-100 odd:bg-white even:bg-emerald-50/40 hover:bg-emerald-100/60 transition-colors">
+                        <td className="px-4 py-3 font-mono text-emerald-700 font-bold">{sale.number}</td>
+                        <td className="px-4 py-3">{formatDate(sale.date)}</td>
+                        <td className="px-4 py-3"><strong className="text-gray-800">{sale.client}</strong></td>
+                        <td className="px-4 py-3 text-gray-600">{sale.userName || 'Inconnu'}</td>
+                        <td className="px-4 py-3 text-right font-bold text-emerald-700">{formatMoney(saleTotal(sale))}</td>
+                        <td className="px-4 py-3">
+                          <div className="flex justify-center gap-1">
+                            <button
+                              onClick={() => { setLastSale(sale); setInvoiceOpen(true); }}
+                              className="w-7 h-7 bg-blue-50 text-blue-600 rounded hover:bg-blue-100 flex items-center justify-center"
+                              title="Facture"
+                            >
+                              <FileText className="w-3 h-3" />
+                            </button>
+                            <button
+                              onClick={() => { setLastSale(sale); setTicketOpen(true); }}
+                              className="w-7 h-7 bg-purple-50 text-purple-600 rounded hover:bg-purple-100 flex items-center justify-center"
+                              title="Ticket de caisse"
+                            >
+                              <Receipt className="w-3 h-3" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+              </tbody>
+            </table>
           )}
         </div>
-
       </div>
+
+      {tab === 'credit' && (
+        <p className="mt-2 text-[11px] text-gray-400">Le filtre de période ne s'applique pas aux crédits : une dette reste toujours visible.</p>
+      )}
 
       {/* MODALES */}
       <SaleModal

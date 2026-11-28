@@ -51,15 +51,15 @@ export default function PeremptionAlerts({ products }) {
   };
 
   return (
-    <div className="bg-white border border-gray-200 rounded-xl flex flex-col h-full">
-      <div className="px-4 py-3 border-b border-gray-100 flex justify-between items-start">
+    <div className="bg-white border-2 border-red-300 rounded-xl flex flex-col h-full overflow-hidden">
+      <div className="px-4 py-3 border-b border-red-100 bg-red-50 flex justify-between items-start">
         <div>
-          <h3 className="text-sm font-bold text-gray-800">Péremption des lots</h3>
-          <span className="text-xs text-gray-500">
+          <h3 className="text-sm font-bold text-red-900">Péremption des lots</h3>
+          <span className="text-xs text-red-700">
             {expired.length} expiré(s) · {d30} ≤ 30 j · {soon.length - d30} entre 31 et 90 j
           </span>
         </div>
-        <button onClick={() => navigate('/lots')} className="text-[11px] text-emerald-600 font-semibold hover:underline flex items-center gap-1">
+        <button onClick={() => navigate('/lots')} className="text-[11px] text-red-700 font-semibold hover:underline flex items-center gap-1">
           Voir les lots <ArrowRight className="w-3 h-3" />
         </button>
       </div>
@@ -93,7 +93,7 @@ export default function PeremptionAlerts({ products }) {
         <button
           onClick={() => setTab('soon')}
           className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition-colors ${
-            tab === 'soon' ? 'bg-orange-500 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+            tab === 'soon' ? 'bg-orange-500 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
           }`}
         >
           Proches de la péremption ({soon.length})
@@ -101,7 +101,7 @@ export default function PeremptionAlerts({ products }) {
         <button
           onClick={() => setTab('expired')}
           className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition-colors ${
-            tab === 'expired' ? 'bg-red-600 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+            tab === 'expired' ? 'bg-red-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
           }`}
         >
           Expirés ({expired.length})
@@ -109,13 +109,13 @@ export default function PeremptionAlerts({ products }) {
       </div>
 
       {rows.length === 0 ? (
-        <p className="text-xs text-gray-400 text-center py-8">
+        <p className="text-xs text-emerald-700 text-center py-8">
           {tab === 'expired' ? 'Aucun lot expiré en stock' : 'Aucun lot proche de la péremption'}
         </p>
       ) : (
         <div className="overflow-x-auto max-h-80 overflow-y-auto mt-3">
           <table className="w-full text-xs">
-            <thead className="bg-gray-50 text-gray-500 sticky top-0">
+            <thead className="bg-red-500 text-white sticky top-0">
               <tr>
                 <th className="px-4 py-2 text-left font-semibold">Produit</th>
                 <th className="px-4 py-2 text-left font-semibold">Lot</th>
@@ -129,7 +129,7 @@ export default function PeremptionAlerts({ products }) {
               {rows.map((a, i) => {
                 const b = badge(a.daysLeft);
                 return (
-                  <tr key={`${a.productId}-${a.lot}-${i}`} className="border-t border-gray-100">
+                  <tr key={`${a.productId}-${a.lot}-${i}`} className="border-t border-gray-100 even:bg-red-50/40">
                     <td className="px-4 py-2 text-gray-800 font-medium">{a.product}</td>
                     <td className="px-4 py-2 font-mono text-gray-600">{a.lot}</td>
                     <td className="px-4 py-2 text-right font-semibold">{a.qty} ctn</td>

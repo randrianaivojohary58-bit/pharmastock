@@ -152,36 +152,36 @@ export default function Utilisateurs() {
         }
       />
 
-      <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
+      <div className="bg-white rounded-2xl border border-emerald-100 shadow-sm overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-xs">
-            <thead className="bg-gray-50">
+            <thead className="bg-emerald-600">
               <tr>
-                <th className="px-4 py-3 text-left font-bold text-gray-600">Utilisateur</th>
-                <th className="px-4 py-3 text-left font-bold text-gray-600">Identifiant</th>
-                <th className="px-4 py-3 text-left font-bold text-gray-600">Rôle</th>
-                <th className="px-4 py-3 text-center font-bold text-gray-600">Actions</th>
+                <th className="px-4 py-3 text-left font-bold text-white">Utilisateur</th>
+                <th className="px-4 py-3 text-left font-bold text-white">Identifiant</th>
+                <th className="px-4 py-3 text-left font-bold text-white">Rôle</th>
+                <th className="px-4 py-3 text-center font-bold text-white">Actions</th>
               </tr>
             </thead>
             <tbody>
               {loading ? (
                 <tr><td colSpan={4} className="p-4 text-center text-gray-500">Chargement...</td></tr>
               ) : users.map(u => (
-                <tr key={u.id} className="border-t border-gray-100 hover:bg-gray-50">
+                <tr key={u.id} className="border-t border-emerald-100 odd:bg-white even:bg-emerald-50/40 hover:bg-emerald-100/60 transition-colors">
                   <td className="px-4 py-3">
                     <div className="flex items-center gap-2">
                       <div className="w-8 h-8 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center font-bold">
                         {u.avatar || u.full_name.substring(0, 2).toUpperCase()}
                       </div>
-                      <strong>{u.full_name}</strong>
+                      <strong className="text-gray-800">{u.full_name}</strong>
                     </div>
                   </td>
                   <td className="px-4 py-3 font-mono text-emerald-700">{u.username}</td>
                   <td className="px-4 py-3">
                     <span className={`px-2 py-1 rounded-full text-[10px] font-bold ${
-                      u.role === 'admin' ? 'bg-purple-100 text-purple-700' :
-                      u.role === 'magasinier' ? 'bg-blue-100 text-blue-700' :
-                      'bg-emerald-100 text-emerald-700'
+                      u.role === 'admin' ? 'bg-violet-100 text-violet-700 ring-1 ring-violet-200' :
+                      u.role === 'magasinier' ? 'bg-sky-100 text-sky-700 ring-1 ring-sky-200' :
+                      'bg-amber-100 text-amber-800 ring-1 ring-amber-200'
                     }`}>
                       {u.role === 'admin' ? 'Administrateur' : u.role === 'magasinier' ? 'Magasinier' : 'Caissier'}
                     </span>
@@ -210,8 +210,8 @@ export default function Utilisateurs() {
       {/* MODAL */}
       {isModalOpen && (
         <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6">
-            <h2 className="text-lg font-bold mb-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 border-t-4 border-emerald-500 shadow-xl">
+            <h2 className="text-lg font-bold mb-4 text-emerald-800">
               {editingUser ? 'Modifier l\'utilisateur' : 'Ajouter un utilisateur'}
             </h2>
 
@@ -219,13 +219,13 @@ export default function Utilisateurs() {
               <div>
                 <label className="block text-xs font-medium mb-1">Nom complet *</label>
                 <input value={form.full_name} onChange={(e) => setForm({...form, full_name: e.target.value})}
-                  className="w-full h-10 px-3 border border-gray-200 rounded-lg text-xs" />
+                  className="w-full h-10 px-3 border border-emerald-200 rounded-lg text-xs focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-200" />
               </div>
               <div>
                 <label className="block text-xs font-medium mb-1">Identifiant *</label>
                 <input value={form.username} onChange={(e) => setForm({...form, username: e.target.value})}
                   disabled={!!editingUser}
-                  className="w-full h-10 px-3 border border-gray-200 rounded-lg text-xs disabled:bg-gray-50" />
+                  className="w-full h-10 px-3 border border-emerald-200 rounded-lg text-xs focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-200 disabled:bg-gray-50" />
               </div>
               <div>
                 <label className="block text-xs font-medium mb-1">
@@ -233,12 +233,12 @@ export default function Utilisateurs() {
                 </label>
                 <input type="password" value={form.password} onChange={(e) => setForm({...form, password: e.target.value})}
                   autoComplete="new-password"
-                  className="w-full h-10 px-3 border border-gray-200 rounded-lg text-xs" />
+                  className="w-full h-10 px-3 border border-emerald-200 rounded-lg text-xs focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-200" />
               </div>
               <div>
                 <label className="block text-xs font-medium mb-1">Rôle *</label>
                 <select value={form.role} onChange={(e) => setForm({...form, role: e.target.value})}
-                  className="w-full h-10 px-3 border border-gray-200 rounded-lg text-xs">
+                  className="w-full h-10 px-3 border border-emerald-200 rounded-lg text-xs focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-200">
                   <option value="admin">Administrateur</option>
                   <option value="magasinier">Magasinier</option>
                   <option value="caissier">Caissier</option>
@@ -248,9 +248,9 @@ export default function Utilisateurs() {
 
             <div className="flex justify-end gap-2 mt-6">
               <button onClick={() => setIsModalOpen(false)} disabled={saving}
-                className="px-4 py-2 border border-gray-200 rounded-lg text-xs disabled:opacity-50">Annuler</button>
+                className="px-4 py-2 border border-emerald-300 text-emerald-700 rounded-lg text-xs hover:bg-emerald-50 disabled:opacity-50">Annuler</button>
               <button onClick={handleSave} disabled={saving}
-                className="px-4 py-2 bg-emerald-600 text-white rounded-lg text-xs disabled:opacity-50">
+                className="px-4 py-2 bg-emerald-600 text-white rounded-lg text-xs hover:bg-emerald-700 disabled:opacity-50">
                 {saving ? 'Enregistrement...' : 'Enregistrer'}
               </button>
             </div>

@@ -1,4 +1,3 @@
-
 import { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { LogIn, Lock, User, Eye, EyeOff, AlertCircle, ShieldCheck } from 'lucide-react';
@@ -44,8 +43,10 @@ export default function Login() {
       <div className={`w-full max-w-4xl min-h-[650px] bg-white rounded-3xl overflow-hidden shadow-2xl grid grid-cols-1 md:grid-cols-2 ${shake ? 'animate-[shake_0.4s_ease-in-out]' : ''}`}>
 
         {/* PARTIE GAUCHE - BRANDING AVEC LOGO */}
-        <div className="bg-gradient-to-br from-emerald-900 to-emerald-700 text-white p-12 flex flex-col justify-center items-center text-center">
-          <div className="w-40 h-40 mb-8 flex items-center justify-center">
+        <div className="relative overflow-hidden bg-gradient-to-br from-emerald-900 to-emerald-700 text-white p-12 flex flex-col justify-center items-center text-center">
+          <div className="pointer-events-none absolute -top-16 -left-16 h-48 w-48 rounded-full bg-sky-400/25" aria-hidden="true" />
+          <div className="pointer-events-none absolute -bottom-20 -right-12 h-56 w-56 rounded-full bg-amber-300/20" aria-hidden="true" />
+          <div className="relative w-40 h-40 mb-8 flex items-center justify-center">
             <img
               src="/logo.png"
               alt="Logo Salama Sava"
@@ -53,30 +54,30 @@ export default function Login() {
               onError={(e) => { e.currentTarget.style.display = 'none'; }}
             />
           </div>
-          <h1 className="text-4xl font-extrabold tracking-wider mb-3">SALAMA SAVA</h1>
-          <p className="text-emerald-200 text-sm tracking-widest">PHARMASTOCK MANAGER</p>
+          <h1 className="relative text-4xl font-extrabold tracking-wider mb-3">SALAMA SAVA</h1>
+          <p className="relative text-amber-200 text-sm tracking-widest">PHARMASTOCK MANAGER</p>
 
-          <div className="mt-10 flex items-center gap-2 text-emerald-200/70 text-xs">
+          <div className="relative mt-10 flex items-center gap-2 rounded-full bg-white/10 px-4 py-1.5 text-emerald-100 text-xs">
             <ShieldCheck className="w-4 h-4" />
             <span>Connexion sécurisée</span>
           </div>
         </div>
 
         {/* PARTIE DROITE - FORMULAIRE */}
-        <div className="p-12 flex flex-col justify-center">
+        <div className="p-12 flex flex-col justify-center bg-emerald-50/50">
           <div className="mb-8">
-            <h2 className="text-3xl font-bold text-emerald-800 mb-2">Connexion</h2>
-            <p className="text-sm text-gray-500">Entrez vos identifiants pour accéder à votre espace</p>
+            <h2 className="border-l-4 border-emerald-500 pl-3 text-3xl font-bold text-emerald-800 mb-2">Connexion</h2>
+            <p className="text-sm text-gray-600">Entrez vos identifiants pour accéder à votre espace</p>
           </div>
 
           <form onSubmit={handleSubmit} className="space-y-6" noValidate>
             {/* CHAMP NOM D'UTILISATEUR */}
             <div>
-              <label htmlFor="username" className="block text-sm font-medium mb-2 text-gray-700">
+              <label htmlFor="username" className="block text-sm font-medium mb-2 text-emerald-900">
                 Nom d'utilisateur
               </label>
               <div className="relative">
-                <User className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400 pointer-events-none" />
+                <User className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-emerald-500 pointer-events-none" />
                 <input
                   id="username"
                   type="text"
@@ -88,7 +89,7 @@ export default function Login() {
                   required
                   aria-invalid={!!error}
                   aria-describedby={error ? 'login-error' : undefined}
-                  className="w-full h-12 pl-12 pr-4 border border-gray-200 rounded-xl text-sm
+                  className="w-full h-12 pl-12 pr-4 border border-emerald-200 bg-white rounded-xl text-sm
                              focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none transition-all"
                 />
               </div>
@@ -96,11 +97,11 @@ export default function Login() {
 
             {/* CHAMP MOT DE PASSE AVEC OEIL */}
             <div>
-              <label htmlFor="password" className="block text-sm font-medium mb-2 text-gray-700">
+              <label htmlFor="password" className="block text-sm font-medium mb-2 text-emerald-900">
                 Mot de passe
               </label>
               <div className="relative">
-                <Lock className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400 pointer-events-none" />
+                <Lock className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-emerald-500 pointer-events-none" />
                 <input
                   id="password"
                   type={showPassword ? 'text' : 'password'}
@@ -114,14 +115,14 @@ export default function Login() {
                   required
                   aria-invalid={!!error}
                   aria-describedby={error ? 'login-error' : (capsLockOn ? 'caps-warning' : undefined)}
-                  className="w-full h-12 pl-12 pr-12 border border-gray-200 rounded-xl text-sm
+                  className="w-full h-12 pl-12 pr-12 border border-emerald-200 bg-white rounded-xl text-sm
                              focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none transition-all"
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword(!showPassword)}
                   aria-label={showPassword ? 'Masquer le mot de passe' : 'Afficher le mot de passe'}
-                  className="absolute right-4 top-1/2 -translate-y-1/2 text-gray-400 hover:text-emerald-600 transition-colors"
+                  className="absolute right-4 top-1/2 -translate-y-1/2 text-emerald-400 hover:text-emerald-700 transition-colors"
                   tabIndex={-1}
                 >
                   {showPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
@@ -170,7 +171,7 @@ export default function Login() {
             </button>
           </form>
 
-          <p className="mt-8 text-center text-xs text-gray-400">
+          <p className="mt-8 text-center text-xs text-emerald-700/70">
             © {new Date().getFullYear()} Salama Sava — Tous droits réservés
           </p>
         </div>

@@ -9,9 +9,18 @@ import {
   ChevronLeft, ChevronRight, MonitorPlay
 } from 'lucide-react';
 
+// Couleur propre à chaque groupe du menu
+const SECTION_TONES = {
+  emerald: { title: 'text-emerald-400', bar: 'border-emerald-500', icon: 'text-emerald-400', active: 'from-emerald-500 to-emerald-700 shadow-emerald-500/30', hover: 'hover:bg-emerald-500/10' },
+  sky: { title: 'text-sky-400', bar: 'border-sky-500', icon: 'text-sky-400', active: 'from-sky-500 to-sky-700 shadow-sky-500/30', hover: 'hover:bg-sky-500/10' },
+  amber: { title: 'text-amber-400', bar: 'border-amber-500', icon: 'text-amber-400', active: 'from-amber-500 to-amber-700 shadow-amber-500/30', hover: 'hover:bg-amber-500/10' },
+  violet: { title: 'text-violet-400', bar: 'border-violet-500', icon: 'text-violet-400', active: 'from-violet-500 to-violet-700 shadow-violet-500/30', hover: 'hover:bg-violet-500/10' }
+};
+
 const menuSections = [
   {
     title: 'PRINCIPAL',
+    tone: 'emerald',
     items: [
       { to: '/dashboard', icon: LayoutDashboard, label: 'Tableau de bord' },
       { to: '/caisse', icon: MonitorPlay, label: 'Espace Caisse', roles: ['admin', 'caissier'] },
@@ -22,6 +31,7 @@ const menuSections = [
   },
   {
     title: 'COMMERCE',
+    tone: 'sky',
     items: [
       { to: '/achats', icon: ShoppingCart, label: 'Achats', roles: ['admin', 'magasinier'] },
       { to: '/ventes', icon: DollarSign, label: 'Ventes', roles: ['admin', 'magasinier'] },
@@ -32,6 +42,7 @@ const menuSections = [
   },
   {
     title: 'STOCK',
+    tone: 'amber',
     items: [
       { to: '/stock', icon: Warehouse, label: 'Stock & Dépôts' },
       { to: '/inventaires', icon: ClipboardList, label: 'Inventaires', roles: ['admin', 'magasinier'] },
@@ -41,6 +52,7 @@ const menuSections = [
   },
   {
     title: 'ADMINISTRATION',
+    tone: 'violet',
     items: [
       { to: '/rapports', icon: BarChart3, label: 'Rapports', roles: ['admin'] },
       { to: '/journal', icon: ScrollText, label: 'Journal', roles: ['admin'] },
@@ -112,7 +124,7 @@ export default function Sidebar({ isOpen, onClose, isCollapsed, setIsCollapsed }
             <>
               <div className="whitespace-nowrap">
                 <strong className="text-xs block">{profile?.name || 'Utilisateur'}</strong>
-                <span className="text-gray-400 text-[10px]">{profile?.role || 'Admin'}</span>
+                <span className="text-emerald-300 text-[10px]">{profile?.role || 'Admin'}</span>
               </div>
               <span className="w-2 h-2 bg-emerald-400 rounded-full absolute right-3 top-4 shadow-[0_0_0_3px_rgba(52,211,153,0.2)]" />
             </>
@@ -128,11 +140,12 @@ export default function Sidebar({ isOpen, onClose, isCollapsed, setIsCollapsed }
           {menuSections.map((section, si) => {
             const visibleItems = section.items.filter(canSee);
             if (visibleItems.length === 0) return null;
+            const tone = SECTION_TONES[section.tone];
 
             return (
               <div key={si} className="mt-4">
                 {!isCollapsed && (
-                  <span className="block px-3 text-[9px] font-bold tracking-widest text-[#4a6b62] mb-2 whitespace-nowrap">
+                  <span className={`block mx-3 pl-2 border-l-2 ${tone.bar} text-[10px] font-bold tracking-widest ${tone.title} mb-2 whitespace-nowrap`}>
                     {section.title}
                   </span>
                 )}
@@ -151,13 +164,17 @@ export default function Sidebar({ isOpen, onClose, isCollapsed, setIsCollapsed }
                           isCollapsed ? 'justify-center h-12 w-12 mx-auto' : 'gap-3 h-11 px-3'
                         } ${
                           isActive
-                            ? 'bg-gradient-to-r from-emerald-500 to-emerald-700 text-white shadow-lg shadow-emerald-500/30'
-                            : 'text-gray-400 hover:text-white hover:bg-emerald-500/10'
+                            ? `bg-gradient-to-r ${tone.active} text-white shadow-lg`
+                            : `text-gray-300 hover:text-white ${tone.hover}`
                         }`
                       }
                     >
-                      <Icon className={`shrink-0 ${isCollapsed ? 'w-6 h-6' : 'w-4 h-4'}`} />
-                      {!isCollapsed && <span className="whitespace-nowrap">{item.label}</span>}
+                      {({ isActive }) => (
+                        <>
+                          <Icon className={`shrink-0 ${isCollapsed ? 'w-6 h-6' : 'w-4 h-4'} ${isActive ? 'text-white' : tone.icon}`} />
+                          {!isCollapsed && <span className="whitespace-nowrap">{item.label}</span>}
+                        </>
+                      )}
                     </NavLink>
                   );
                 })}
@@ -170,22 +187,22 @@ export default function Sidebar({ isOpen, onClose, isCollapsed, setIsCollapsed }
         <div className="p-4 border-t border-white/10 space-y-1">
           <button 
             title={isCollapsed ? "Sauvegarder" : undefined}
-            className={`flex items-center w-full rounded-lg text-xs transition-colors text-gray-400 hover:text-white hover:bg-emerald-500/10 ${
+            className={`flex items-center w-full rounded-lg text-xs transition-colors text-gray-300 hover:text-white hover:bg-sky-500/10 ${
               isCollapsed ? 'justify-center h-12 w-12 mx-auto' : 'gap-2 h-10 px-3'
             }`}
           >
-            <Save className={`shrink-0 ${isCollapsed ? 'w-6 h-6' : 'w-4 h-4'}`} />
+            <Save className={`text-sky-400 shrink-0 ${isCollapsed ? 'w-6 h-6' : 'w-4 h-4'}`} />
             {!isCollapsed && <span>Sauvegarder</span>}
           </button>
           
           <button
             onClick={handleLogoutClick}
             title={isCollapsed ? "Déconnexion" : undefined}
-            className={`flex items-center w-full rounded-lg text-xs transition-colors text-gray-400 hover:text-red-400 hover:bg-red-500/10 ${
+            className={`flex items-center w-full rounded-lg text-xs transition-colors text-gray-300 hover:text-red-400 hover:bg-red-500/10 ${
               isCollapsed ? 'justify-center h-12 w-12 mx-auto' : 'gap-2 h-10 px-3'
             }`}
           >
-            <LogOut className={`shrink-0 ${isCollapsed ? 'w-6 h-6' : 'w-4 h-4'}`} />
+            <LogOut className={`text-red-400 shrink-0 ${isCollapsed ? 'w-6 h-6' : 'w-4 h-4'}`} />
             {!isCollapsed && <span>Déconnexion</span>}
           </button>
         </div>
