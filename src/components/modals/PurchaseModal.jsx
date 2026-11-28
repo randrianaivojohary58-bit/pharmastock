@@ -1,6 +1,5 @@
 import { useState, useEffect } from 'react';
 import Modal from './Modal';
-import CustomSelect from '../common/CustomSelect';
 import { useData } from '../../context/DataContext';
 import { useToast } from '../../context/ToastContext';
 import { formatMoney } from '../../utils/format';
@@ -176,7 +175,25 @@ export default function PurchaseModal({ isOpen, onClose, purchase }) {
         </div>
 
         <div className="grid grid-cols-2 gap-3">
-          <CustomSelect label="Fournisseur *" options={suppliers.map(s => s.name)} value={form.supplier} onChange={(v) => setForm({ ...form, supplier: v })} placeholder="Rechercher fournisseur..." />
+          <div>
+            <label className="block text-xs font-medium mb-1.5">Fournisseur *</label>
+            <input
+              list="purchase-suppliers"
+              value={form.supplier}
+              onChange={(e) => setForm({ ...form, supplier: e.target.value })}
+              placeholder="Rechercher ou sélectionner un fournisseur..."
+              autoComplete="off"
+              className={`w-full h-10 px-3 border rounded-lg text-xs ${
+                form.supplier && !selectedSupplier ? 'border-red-300 bg-red-50' : 'border-gray-200'
+              }`}
+            />
+            <datalist id="purchase-suppliers">
+              {suppliers.map(s => <option key={s.id} value={s.name} />)}
+            </datalist>
+            {form.supplier && !selectedSupplier && (
+              <div className="mt-1 text-[10px] text-red-600">Choisissez un fournisseur dans la liste.</div>
+            )}
+          </div>
           <div>
             <label className="block text-xs font-medium mb-1.5">Date facture *</label>
             <input type="date" value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} className="w-full h-10 px-3 border border-gray-200 rounded-lg text-xs" />

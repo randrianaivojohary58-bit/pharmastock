@@ -1,6 +1,5 @@
 import { useState, useEffect } from 'react';
 import Modal from './Modal';
-import CustomSelect from '../common/CustomSelect';
 import { useData } from '../../context/DataContext';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
@@ -34,8 +33,6 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
   const isCaissier = profile?.roleKey === 'caissier';
 
   const [docType, setDocType] = useState('Facture');
-  const [productSearch, setProductSearch] = useState('');
-  const [activeProductSelect, setActiveProductSelect] = useState(null);
 
   const [form, setForm] = useState({
     client: '', date: todayStr(),
@@ -157,6 +154,37 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
     setForm({ ...form, lines: newLines });
   };
 
+  // Libellé d'un produit dans la liste : son nom, avec le code si plusieurs produits portent le même nom
+  const productLabel = (p) => {
+    const sameName = products.filter(x => (x.name || '').toLowerCase() === (p.name || '').toLowerCase()).length;
+    return sameName > 1 ? `${p.name} (${p.id})` : p.name;
+  };
+
+  // Saisie dans le champ produit : si le texte correspond à un produit proposé, il est sélectionné
+  const handleProductText = (i, text, available) => {
+    const t = text.trim().toLowerCase();
+    const match = t && (
+      available.find(p => productLabel(p).toLowerCase() === t) ||
+      available.find(p => String(p.id).toLowerCase() === t)
+    );
+    const newLines = [...form.lines];
+    newLines[i] = { ...newLines[i], productText: text };
+
+    if (match) {
+      if (match.id !== newLines[i].productId) {
+        const lots = (match.lots || []).filter(l => l.stock > 0).sort((a, b) => new Date(a.expiry) - new Date(b.expiry));
+        newLines[i].productId = match.id;
+        newLines[i].lot = lots[0]?.id || '';
+        newLines[i].price = getPriceForClient(match, clientType, newLines[i].lot);
+      }
+    } else if (newLines[i].productId) {
+      newLines[i].productId = '';
+      newLines[i].lot = '';
+      newLines[i].price = 0;
+    }
+    setForm({ ...form, lines: newLines });
+  };
+
   const getLineInfo = (line) => {
     const product = products.find(p => p.id === line.productId);
     if (!product) return { price: 0, tva: 0, total: 0, stock: 0, remaining: 0, lotStock: 0, lotRemaining: 0, hasLots: false, reserved: 0, available: 0 };
@@ -230,7 +258,7 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
 
   // Validation + construction des données (partagé entre "Enregistrer" et "Proforma")
   const buildSaleData = (asProforma = false) => {
-    if (!form.client) { showToast('Attention', 'Sélectionnez un client', 'error'); return null; }
+    if (!selectedClient) { showToast('Attention', 'Sélectionnez un client dans la liste', 'error'); return null; }
 
     // Un même produit ne peut apparaître que sur une seule ligne
     const ids = form.lines.map(l => l.productId).filter(Boolean);
@@ -317,7 +345,7 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
   };
 
   const handleSave = async () => {
-    if (!form.client) { showToast('Attention', 'Sélectionnez un client', 'error'); return; }
+    if (!isCaisseMode && !selectedClient) { showToast('Attention', 'Sélectionnez un client dans la liste', 'error'); return; }
 
     // 🔒 MODE CAISSE : validation du paiement uniquement
     if (isCaisseMode) {
@@ -423,7 +451,25 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
               </div>
             </div>
           ) : (
-            <CustomSelect label="Client *" options={clientOptions} value={form.client} onChange={(v) => setForm({ ...form, client: v })} placeholder="Rechercher client..." />
+            <div>
+              <label className="block text-xs font-medium mb-2">Client *</label>
+              <input
+                list="sale-clients"
+                value={form.client}
+                onChange={(e) => setForm({ ...form, client: e.target.value })}
+                placeholder="Rechercher ou sélectionner un client..."
+                autoComplete="off"
+                className={`w-full h-10 px-3 border rounded-lg text-xs ${
+                  form.client && !selectedClient ? 'border-red-300 bg-red-50' : 'border-gray-200'
+                }`}
+              />
+              <datalist id="sale-clients">
+                {clientOptions.map(name => <option key={name} value={name} />)}
+              </datalist>
+              {form.client && !selectedClient && (
+                <div className="mt-1 text-[10px] text-red-600">Choisissez un client dans la liste.</div>
+              )}
+            </div>
           )}
 
           <div>
@@ -555,13 +601,9 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
                 .filter((_, idx) => idx !== i)
                 .map(l => l.productId)
                 .filter(Boolean);
-              const query = productSearch.trim().toLowerCase();
-              const availableProducts = products.filter(p => {
-                if (usedIds.includes(p.id)) return false;
-                if (!query) return true;
-                return [p.name, p.code, p.barcode, p.dci, p.reference]
-                  .some(value => String(value || '').toLowerCase().includes(query));
-              });
+              // La liste ne propose que les produits pas encore ajoutés sur une autre ligne
+              const availableProducts = products.filter(p => !usedIds.includes(p.id));
+              const typedText = line.productText ?? (product ? productLabel(product) : '');
 
               if (isCaisseMode) {
                 return (
@@ -579,59 +621,31 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
                 <div key={i} className="grid grid-cols-12 gap-3 items-start">
                   <div className="col-span-4 relative">
                     <input
-                      type="text"
-                      value={activeProductSelect === i ? productSearch : (product?.name || '')}
-                      onFocus={() => {
-                        setActiveProductSelect(i);
-                        setProductSearch('');
-                      }}
-                      onChange={(e) => {
-                        setActiveProductSelect(i);
-                        setProductSearch(e.target.value);
-                      }}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Escape') {
-                          setActiveProductSelect(null);
-                          setProductSearch('');
-                        }
+                      list={`sale-products-${i}`}
+                      value={typedText}
+                      onChange={(e) => handleProductText(i, e.target.value, availableProducts)}
+                      onBlur={() => {
+                        // Si un produit est choisi, on réaffiche son libellé complet
+                        if (line.productId && line.productText !== undefined) updateLine(i, 'productText', undefined);
                       }}
                       placeholder="Rechercher ou sélectionner un produit..."
                       autoComplete="off"
-                      className="w-full h-10 px-3 border border-gray-200 rounded-lg text-xs focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none"
+                      className={`w-full h-10 px-3 border rounded-lg text-xs ${
+                        typedText && !product ? 'border-red-300 bg-red-50' : 'border-gray-200'
+                      }`}
                     />
-                    {activeProductSelect === i && (
-                      <div className="absolute z-50 top-full left-0 right-0 mt-1 max-h-56 overflow-y-auto bg-white border border-gray-200 rounded-lg shadow-xl">
-                        {availableProducts.map(p => (
-                          <button
-                            key={p.id}
-                            type="button"
-                            onClick={() => {
-                              updateLine(i, 'productId', p.id);
-                              setActiveProductSelect(null);
-                              setProductSearch('');
-                            }}
-                            className={`w-full px-3 py-2.5 text-left hover:bg-emerald-50 border-b border-gray-100 last:border-0 ${
-                              line.productId === p.id ? 'bg-emerald-50' : ''
-                            }`}
-                          >
-                            <span className="flex items-center gap-2 text-xs font-semibold text-gray-800">
-                              {p.name}
-                              {(p.lots || []).some(l => l.stock > 0 && l.promoRate > 0) && (
-                                <span className="px-1.5 py-0.5 bg-orange-100 text-orange-700 rounded text-[9px] font-bold">
-                                  LOT EN PROMO
-                                </span>
-                              )}
-                            </span>
-                            <span className="block mt-0.5 text-[10px] text-gray-500">
-                              {p.code || p.barcode || p.dci || 'Produit'} · Stock : {p.stock || 0}
-                            </span>
-                          </button>
-                        ))}
-                        {availableProducts.length === 0 && (
-                          <p className="px-3 py-4 text-center text-xs text-gray-500">
-                            Aucun produit trouvé
-                          </p>
-                        )}
+                    <datalist id={`sale-products-${i}`}>
+                      {availableProducts.map(p => (
+                        <option
+                          key={p.id}
+                          value={productLabel(p)}
+                          label={`${p.id} · Stock ${p.stock || 0}${(p.lots || []).some(l => l.stock > 0 && l.promoRate > 0) ? ' · PROMO' : ''}`}
+                        />
+                      ))}
+                    </datalist>
+                    {typedText && !product && (
+                      <div className="mt-1 text-[10px] text-red-600">
+                        Choisissez un produit dans la liste (déjà ajouté ou introuvable).
                       </div>
                     )}
                     {product && (

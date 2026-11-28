@@ -10,18 +10,11 @@ export default function LotModal({ isOpen, onClose, productId, lotId }) {
   const isEdit = !!(productId && lotId);
 
   const [form, setForm] = useState({ productId: '', productLabel: '', lotNumber: '', quantity: 0, expiry: '', promoRate: 0 });
-  const [productSearch, setProductSearch] = useState('');
-  const [productOpen, setProductOpen] = useState(false);
 
-  const productLabelOf = (p) => `${p.name} — ${p.conditionnement || '—'}`;
-
-  // Recherche sur le nom, le code, le code-barres, la DCI, la référence et le conditionnement
-  const query = productSearch.trim().toLowerCase();
-  const filteredProducts = products.filter(p => {
-    if (!query) return true;
-    return [p.name, p.id, p.code, p.barcode, p.dci, p.reference, p.conditionnement]
-      .some(v => String(v || '').toLowerCase().includes(query));
-  });
+  // Libellé d'un produit : « Nom — Conditionnement » (+ code si deux produits ont le même libellé)
+  const baseLabel = (p) => `${p.name} — ${p.conditionnement || '—'}`;
+  const productLabelOf = (p) =>
+    products.filter(x => baseLabel(x) === baseLabel(p)).length > 1 ? `${baseLabel(p)} (${p.id})` : baseLabel(p);
 
   useEffect(() => {
     if (isEdit) {
@@ -30,7 +23,7 @@ export default function LotModal({ isOpen, onClose, productId, lotId }) {
       if (product && lot) {
         setForm({
           productId: product.id,
-          productLabel: `${product.name} — ${product.conditionnement || '—'}`,
+          productLabel: productLabelOf(product),
           lotNumber: lot.id,
           quantity: lot.stock,
           expiry: lot.expiry,
@@ -40,18 +33,20 @@ export default function LotModal({ isOpen, onClose, productId, lotId }) {
     } else {
       setForm({ productId: '', productLabel: '', lotNumber: '', quantity: 0, expiry: '', promoRate: 0 });
     }
-    setProductOpen(false);
-    setProductSearch('');
   }, [isOpen, productId, lotId, products]);
 
   const daysLeft = form.expiry
     ? Math.ceil((new Date(form.expiry) - new Date()) / (1000 * 60 * 60 * 24))
     : null;
 
-  const handleSelectProduct = (p) => {
-    setForm({ ...form, productId: p.id, productLabel: productLabelOf(p) });
-    setProductOpen(false);
-    setProductSearch('');
+  // Saisie dans le champ produit : si le texte correspond à un produit de la liste, il est sélectionné
+  const handleProductText = (text) => {
+    const t = text.trim().toLowerCase();
+    const match = t && (
+      products.find(p => productLabelOf(p).toLowerCase() === t) ||
+      products.find(p => String(p.id).toLowerCase() === t)
+    );
+    setForm({ ...form, productId: match?.id || '', productLabel: text });
   };
 
   const handleSave = async () => {
@@ -93,43 +88,25 @@ export default function LotModal({ isOpen, onClose, productId, lotId }) {
       }
     >
       <div className="space-y-4">
-        <div className="relative">
+        <div>
           <label className="block text-xs font-medium mb-1.5">Produit *</label>
           <input
-            type="text"
-            value={productOpen ? productSearch : form.productLabel}
-            onFocus={() => { setProductOpen(true); setProductSearch(''); }}
-            onChange={(e) => { setProductOpen(true); setProductSearch(e.target.value); }}
-            onBlur={() => setProductOpen(false)}
-            onKeyDown={(e) => { if (e.key === 'Escape') { setProductOpen(false); setProductSearch(''); } }}
-            placeholder="Rechercher un produit (nom, code, DCI...)"
+            list="lot-products"
+            value={form.productLabel}
+            onChange={(e) => handleProductText(e.target.value)}
+            placeholder="Rechercher ou sélectionner un produit..."
             autoComplete="off"
-            className="w-full h-10 px-3 border border-gray-200 rounded-lg text-xs focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none"
+            className={`w-full h-10 px-3 border rounded-lg text-xs ${
+              form.productLabel && !form.productId ? 'border-red-300 bg-red-50' : 'border-gray-200'
+            }`}
           />
-          {productOpen && (
-            <div
-              onMouseDown={(e) => e.preventDefault()}
-              className="absolute z-50 top-full left-0 right-0 mt-1 max-h-56 overflow-y-auto bg-white border border-gray-200 rounded-lg shadow-xl"
-            >
-              {filteredProducts.map(p => (
-                <button
-                  key={p.id}
-                  type="button"
-                  onClick={() => handleSelectProduct(p)}
-                  className={`w-full px-3 py-2.5 text-left hover:bg-emerald-50 border-b border-gray-100 last:border-0 ${
-                    form.productId === p.id ? 'bg-emerald-50' : ''
-                  }`}
-                >
-                  <span className="block text-xs font-semibold text-gray-800">{p.name}</span>
-                  <span className="block mt-0.5 text-[10px] text-gray-500">
-                    {p.id} · {p.conditionnement || '—'} · Stock : {p.stock || 0}
-                  </span>
-                </button>
-              ))}
-              {filteredProducts.length === 0 && (
-                <p className="px-3 py-4 text-center text-xs text-gray-500">Aucun produit trouvé</p>
-              )}
-            </div>
+          <datalist id="lot-products">
+            {products.map(p => (
+              <option key={p.id} value={productLabelOf(p)} label={`${p.id} · Stock ${p.stock || 0}`} />
+            ))}
+          </datalist>
+          {form.productLabel && !form.productId && (
+            <div className="mt-1 text-[10px] text-red-600">Choisissez un produit dans la liste.</div>
           )}
         </div>
         <div className="grid grid-cols-2 gap-3">
