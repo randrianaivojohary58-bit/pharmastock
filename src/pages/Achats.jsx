@@ -12,6 +12,13 @@ import ConfirmModal from '../components/common/ConfirmModal';
 import { formatMoney } from '../utils/format';
 import { formatDate } from '../utils/dates';
 
+// Taux de TVA d'un achat : 0 est une vraie valeur (achat sans TVA).
+// On n'utilise 20 % que si le taux n'est pas renseigné.
+const purchaseTva = (p) => {
+  const n = Number(p.tvaRate);
+  return p.tvaRate == null || p.tvaRate === '' || Number.isNaN(n) ? 20 : n;
+};
+
 export default function Achats() {
   const { purchases, deletePurchase } = useData();
   const { showToast } = useToast();
@@ -29,7 +36,7 @@ export default function Achats() {
   const totalAll = purchases.reduce((s, p) => {
     const sub = (p.products || []).reduce((a, x) => a + (x.quantity || 0) * (x.price || 0), 0);
     const rem = sub * ((p.remiseRate || 0) / 100);
-    return s + (sub - rem) * (1 + (p.tvaRate || 20) / 100);
+    return s + (sub - rem) * (1 + purchaseTva(p) / 100);
   }, 0);
 
   const handleDelete = async () => {
@@ -106,7 +113,7 @@ export default function Achats() {
                   const sub = productsList.reduce((a, x) => a + (x.quantity || 0) * (x.price || 0), 0);
                   const rem = sub * ((p.remiseRate || 0) / 100);
                   const afterRemise = sub - rem;
-                  const tvaRate = p.tvaRate || 20;
+                  const tvaRate = purchaseTva(p);
                   const tva = afterRemise * (tvaRate / 100);
                   const totalTTC = afterRemise + tva;
                   const cartons = productsList.reduce((a, x) => a + (x.quantity || 0), 0);

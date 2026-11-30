@@ -3,7 +3,7 @@ import { Boxes, Coins, AlertTriangle, Clock } from 'lucide-react';
 import { useData } from '../context/DataContext';
 import SearchBar from '../components/common/SearchBar';
 import { formatMoney } from '../utils/format';
-import { formatDate, expiryStatus } from '../utils/dates';
+import { expiryStatus } from '../utils/dates';
 import { typeColor, getPromoInfo } from '../utils/productDisplay';
 
 export default function Stock() {
@@ -121,7 +121,6 @@ export default function Stock() {
                 <th className="px-4 py-3 text-left font-bold text-emerald-800 bg-emerald-100" title="Modifiable depuis la page Lots">Stock</th>
                 <th className="px-4 py-3 text-left font-bold text-orange-800 bg-orange-100" title="Modifiable depuis la page Lots">Promo</th>
                 <th className="px-4 py-3 text-left font-bold text-sky-800 bg-sky-100" title="Modifiable depuis la page Lots">Emplacement</th>
-                <th className="px-4 py-3 text-left font-bold text-white">Péremption</th>
                 <th className="px-4 py-3 text-left font-bold text-white">Valeur</th>
                 <th className="px-4 py-3 text-left font-bold text-white">Statut</th>
               </tr>
@@ -129,7 +128,7 @@ export default function Stock() {
             <tbody>
               {filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="p-8 text-center text-gray-500">
+                  <td colSpan={8} className="p-8 text-center text-gray-500">
                     <Boxes className="w-12 h-12 mx-auto text-emerald-200 mb-2" />
                     Aucun produit en stock
                   </td>
@@ -141,7 +140,10 @@ export default function Stock() {
                   const st = nearest ? expiryStatus(nearest.expiry) : { label: '-', color: 'text-gray-500' };
                   const isLow = (p.stock || 0) < 5;
                   const promo = getPromoInfo(p);
-                  const emplacement = p.rayon ? `${p.rayon}-${p.allee}-${p.etagere}` : '—';
+                  const emplacement = [p.rayon, p.allee, p.etagere, p.casier]
+                    .map(v => String(v ?? '').trim())
+                    .filter(Boolean)
+                    .join(' / ') || '—';
                   
                   return (
                     <tr key={p.id} className="border-t border-emerald-100 odd:bg-white even:bg-emerald-50/40 hover:bg-emerald-100/60 transition-colors">
@@ -168,8 +170,7 @@ export default function Stock() {
                           <span className="text-gray-400">—</span>
                         )}
                       </td>
-                      <td className="px-4 py-3 bg-sky-50 text-sky-800 font-medium">{emplacement}</td>
-                      <td className={`px-4 py-3 ${st.color}`}>{nearest ? formatDate(nearest.expiry) : '-'}</td>
+                      <td className="px-4 py-3 bg-sky-50 text-sky-800 font-medium whitespace-nowrap">{emplacement}</td>
                       <td className="px-4 py-3">{formatMoney((p.stock || 0) * (p.buyPrice || 0))}</td>
                       <td className="px-4 py-3">
                         <span className={`px-2 py-1 rounded-full text-[10px] font-bold ${

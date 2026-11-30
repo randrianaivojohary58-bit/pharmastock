@@ -13,21 +13,36 @@ export default function Inventaires() {
   const [deleteId, setDeleteId] = useState(null);
 
   // Formulaire de nouvel inventaire
-  const [form, setForm] = useState({
-    productId: '',
-    theoretical: 0,
-    physical: 0,
-  });
+  const EMPTY_FORM = { productId: '', productLabel: '', theoretical: 0, physical: 0 };
+  const [form, setForm] = useState(EMPTY_FORM);
 
-  // Quand on change de produit, on met à jour le stock théorique
-  const handleProductChange = (productId) => {
-    const product = products.find(p => p.id === productId);
-    setForm({
-      ...form,
-      productId,
-      theoretical: product?.stock || 0,
-      physical: product?.stock || 0 // Par défaut, on suppose que le physique = théorique
-    });
+  // Libellé affiché dans la liste : le nom, avec le code si plusieurs produits portent le même nom
+  const productLabel = (p) => {
+    const sameName = products.filter(x => (x.name || '').toLowerCase() === (p.name || '').toLowerCase()).length;
+    return sameName > 1 ? `${p.name} (${p.id})` : p.name;
+  };
+
+  // Saisie dans le champ produit : si le texte correspond à un produit, on met à jour le stock théorique
+  const handleProductText = (text) => {
+    const t = text.trim().toLowerCase();
+    const match = t && (
+      products.find(p => productLabel(p).toLowerCase() === t) ||
+      products.find(p => String(p.id).toLowerCase() === t)
+    );
+
+    if (match) {
+      // Par défaut, on suppose que le physique = théorique
+      const changed = match.id !== form.productId;
+      setForm({
+        ...form,
+        productId: match.id,
+        productLabel: text,
+        theoretical: changed ? match.stock || 0 : form.theoretical,
+        physical: changed ? match.stock || 0 : form.physical
+      });
+    } else {
+      setForm({ ...form, productId: '', productLabel: text, theoretical: 0, physical: 0 });
+    }
   };
 
   const handleSave = async () => {
@@ -48,7 +63,7 @@ export default function Inventaires() {
 
     showToast('Succès', 'Inventaire enregistré');
     setModalOpen(false);
-    setForm({ productId: '', theoretical: 0, physical: 0 });
+    setForm(EMPTY_FORM);
   };
 
   const handleDelete = async () => {
@@ -67,7 +82,7 @@ export default function Inventaires() {
         title="Inventaires"
         subtitle="Contrôle physique des stocks"
         action={
-          <button onClick={() => setModalOpen(true)}
+          <button onClick={() => { setForm(EMPTY_FORM); setModalOpen(true); }}
             className="h-10 px-4 bg-emerald-600 text-white rounded-lg text-xs font-semibold flex items-center gap-2 hover:bg-emerald-700">
             <Plus className="w-4 h-4" /> Nouvel inventaire
           </button>
@@ -132,16 +147,26 @@ export default function Inventaires() {
             <div className="space-y-4">
               <div>
                 <label className="block text-xs font-medium mb-1">Produit *</label>
-                <select 
-                  value={form.productId} 
-                  onChange={(e) => handleProductChange(e.target.value)}
-                  className="w-full h-10 px-3 border border-emerald-200 rounded-lg text-xs focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-200"
-                >
-                  <option value="">Sélectionner un produit</option>
+                <input
+                  list="inventory-products"
+                  value={form.productLabel}
+                  onChange={(e) => handleProductText(e.target.value)}
+                  placeholder="Rechercher ou sélectionner un produit..."
+                  autoComplete="off"
+                  className={`w-full h-10 px-3 border rounded-lg text-xs focus:outline-none focus:ring-2 ${
+                    form.productLabel && !form.productId
+                      ? 'border-red-300 bg-red-50 focus:ring-red-200'
+                      : 'border-emerald-200 focus:border-emerald-500 focus:ring-emerald-200'
+                  }`}
+                />
+                <datalist id="inventory-products">
                   {products.map(p => (
-                    <option key={p.id} value={p.id}>{p.name} (Stock: {p.stock})</option>
+                    <option key={p.id} value={productLabel(p)} label={`${p.id} · Stock ${p.stock || 0}`} />
                   ))}
-                </select>
+                </datalist>
+                {form.productLabel && !form.productId && (
+                  <div className="mt-1 text-[10px] text-red-600">Choisissez un produit dans la liste.</div>
+                )}
               </div>
 
               <div className="grid grid-cols-2 gap-3">

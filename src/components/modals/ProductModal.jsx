@@ -5,6 +5,7 @@ import { useToast } from '../../context/ToastContext';
 import { AlertCircle } from 'lucide-react';
 import { PRODUCT_TYPES } from '../../utils/productTypes';
 import { LOCATION_LEVELS, formatEmplacement } from '../../utils/emplacement';
+import { generateCode } from '../../utils/productCode';
 
 const CONDS = ['Chassie (carton)', 'Boîte', 'Flacon', 'Tube', 'Sachet', 'Ampoule', 'Pot', 'Blister', 'Étui'];
 
@@ -20,11 +21,14 @@ export default function ProductModal({ isOpen, onClose, product }) {
   const isEdit = !!product;
 
   const [form, setForm] = useState(EMPTY_FORM);
+  // Tant que le code n'est pas saisi à la main, il suit le nom automatiquement
+  const [codeTouched, setCodeTouched] = useState(false);
 
   // Vérifier si le code saisi correspond à un produit existant
   const isExistingProduct = !isEdit && products.some(p => p.id === form.code);
 
   useEffect(() => {
+    setCodeTouched(false);
     if (product) {
       setForm({
         code: product.id, name: product.name, type: product.type,
@@ -51,6 +55,14 @@ export default function ProductModal({ isOpen, onClose, product }) {
   // Valeurs d'emplacement déjà utilisées, proposées en suggestion
   const locationSuggestions = (key) =>
     [...new Set((locations || []).map(l => (l[key] || '').trim()).filter(Boolean))].sort();
+
+  const handleNameChange = (value) => {
+    setForm(f => ({
+      ...f,
+      name: value,
+      ...(!isEdit && !codeTouched ? { code: generateCode(value) } : {})
+    }));
+  };
 
   const handleSave = async () => {
     if (!form.code.trim() || !form.name.trim()) {
@@ -94,11 +106,15 @@ export default function ProductModal({ isOpen, onClose, product }) {
 
         {/* CHAMP CODE AVEC ALERTE */}
         <div>
-          <label className="block text-xs font-medium mb-1.5">Code *</label>
+          <label className="block text-xs font-medium mb-1.5">Code * {!isEdit && <span className="font-normal text-gray-400">(généré depuis le nom)</span>}</label>
           <input
             value={form.code}
-            onChange={(e) => setForm({ ...form, code: e.target.value })}
+            onChange={(e) => {
+              setCodeTouched(e.target.value !== '');
+              setForm({ ...form, code: e.target.value });
+            }}
             disabled={isEdit}
+            placeholder="Ex. PAR-SP-125-ML-NCPC"
             className={`w-full h-10 px-3 border rounded-lg text-xs disabled:bg-gray-50 ${
               isExistingProduct ? 'border-orange-400 bg-orange-50' : 'border-gray-200'
             }`}
@@ -116,7 +132,7 @@ export default function ProductModal({ isOpen, onClose, product }) {
           <input
             list="product-names"
             value={form.name}
-            onChange={(e) => setForm({ ...form, name: e.target.value })}
+            onChange={(e) => handleNameChange(e.target.value)}
             className="w-full h-10 px-3 border border-gray-200 rounded-lg text-xs"
             placeholder="Rechercher ou saisir un nouveau nom..."
           />

@@ -7,6 +7,7 @@ import {
   readTable, guessMapping, rowsFromTable, normalizeProductRows,
   downloadTemplate, sheetRowsToText, FIELD_OPTIONS, TYPES
 } from '../../utils/importProducts';
+import { generateCode } from '../../utils/productCode';
 import { Download, FileUp } from 'lucide-react';
 
 export default function ImportProductsModal({ isOpen, onClose }) {
@@ -39,14 +40,29 @@ export default function ImportProductsModal({ isOpen, onClose }) {
     setCustom({ text, map: next });
   };
 
-  const rows = useMemo(
-    () => normalizeProductRows(
+  const rows = useMemo(() => {
+    const generate = nameAsCode && !hasCodeColumn;
+    const base = normalizeProductRows(
       rowsFromTable(table, mapping, hasHeader),
       products,
-      { nameAsCode: nameAsCode && !hasCodeColumn, defaultType }
-    ),
-    [table, mapping, hasHeader, products, nameAsCode, hasCodeColumn, defaultType]
-  );
+      { nameAsCode: generate, defaultType }
+    );
+    if (!generate) return base;
+
+    // Code généré depuis le nom : « PARACETAMOL SP 125 ML NCPC » → « PAR-SP-125-ML-NCPC »
+    const existing = new Set(products.map(p => p.id));
+    const seen = new Set();
+    return base.map(r => {
+      if (r.status !== 'ok') return r;
+      const code = generateCode(r.data.name);
+      if (!code) return { ...r, status: 'error', message: 'Impossible de générer un code à partir de ce nom' };
+      const data = { ...r.data, code };
+      if (existing.has(code)) return { ...r, data, status: 'skip', message: 'Ce code existe déjà' };
+      if (seen.has(code)) return { ...r, data, status: 'skip', message: 'Doublon dans le fichier' };
+      seen.add(code);
+      return { ...r, data };
+    });
+  }, [table, mapping, hasHeader, products, nameAsCode, hasCodeColumn, defaultType]);
   const okRows = rows.filter(r => r.status === 'ok');
   const skipRows = rows.filter(r => r.status === 'skip');
   const errorRows = rows.filter(r => r.status === 'error');
@@ -201,7 +217,7 @@ export default function ImportProductsModal({ isOpen, onClose }) {
               {!hasCodeColumn && (
                 <label className="flex items-center gap-2 cursor-pointer text-gray-700">
                   <input type="checkbox" checked={nameAsCode} onChange={(e) => setNameAsCode(e.target.checked)} />
-                  Utiliser le <strong>nom du produit comme code</strong> (sinon : PRD-0001, PRD-0002...)
+                  Générer le <strong>code à partir du nom</strong> (ex. PAR-SP-125-ML-NCPC) — sinon : PRD-0001, PRD-0002...
                 </label>
               )}
               <label className="flex items-center gap-2 text-gray-700">
