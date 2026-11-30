@@ -5,6 +5,42 @@ import { convertNumberToWords } from '../../utils/numberToWords';
 import { useData } from '../../context/DataContext';
 import { isOverdue } from '../../utils/salesStats';
 
+// Petit générateur de "code-barres" CSS pur (Code 128 simplifié visuel).
+// Encode une chaîne en une série de barres de largeurs variables — purement décoratif,
+// mais lisible par l'œil et imprimable. Pas de dépendance externe.
+const Barcode = ({ value = '', height = 40 }) => {
+  const text = String(value);
+  // Pseudo-algorithme : chaque caractère produit 3-4 barres de largeur 1 ou 2
+  const bars = [];
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    bars.push(code % 2 === 0 ? 1 : 2);
+    bars.push((code >> 1) % 2 === 0 ? 2 : 1);
+    bars.push((code >> 2) % 2 === 0 ? 1 : 2);
+    bars.push((code >> 3) % 2 === 0 ? 2 : 1);
+  }
+  // Barres de garde
+  const pattern = [2, 1, 2, ...bars, 2, 1, 2];
+
+  return (
+    <div className="inline-flex flex-col items-center gap-1">
+      <div className="flex items-end bg-white" style={{ height }}>
+        {pattern.map((w, i) => (
+          <div
+            key={i}
+            style={{
+              width: `${w * 1.5}px`,
+              height: '100%',
+              backgroundColor: i % 2 === 0 ? '#000' : '#fff'
+            }}
+          />
+        ))}
+      </div>
+      <span className="text-[9px] font-mono tracking-wider text-gray-700">{text}</span>
+    </div>
+  );
+};
+
 export default function InvoiceModal({ isOpen, onClose, sale }) {
   const { clients, products, settings } = useData();
   if (!sale) return null;
@@ -40,7 +76,9 @@ export default function InvoiceModal({ isOpen, onClose, sale }) {
   const getLot = (p) => {
     const product = products.find(prod => prod.id === p.productId);
     const lot = product?.lots?.find(l => l._db_id === p.lot || l.id === p.lot || l.id === p.lotLabel);
-    return lot ? { number: lot.id, expiry: lot.expiry } : { number: p.lotLabel || '', expiry: '' };
+    return lot
+      ? { number: lot.id, expiry: lot.expiry || '' }
+      : { number: p.lotLabel || '', expiry: '' };
   };
 
   return (
@@ -95,6 +133,10 @@ export default function InvoiceModal({ isOpen, onClose, sale }) {
             <span className={`inline-block mt-2 px-3 py-1 border-2 rounded text-[10px] font-bold tracking-wider ${badge.cls}`}>
               {badge.label}
             </span>
+            {/* Code-barres du numéro de facture */}
+            <div className="mt-2 flex justify-end">
+              <Barcode value={sale.number || ''} height={36} />
+            </div>
           </div>
         </div>
 
@@ -135,7 +177,8 @@ export default function InvoiceModal({ isOpen, onClose, sale }) {
             <tr className="bg-gray-100 border-y border-gray-300 text-gray-600 text-[10px] uppercase tracking-wide">
               <th className="p-2 text-left w-8">N°</th>
               <th className="p-2 text-left">Désignation</th>
-              <th className="p-2 text-left">Lot / Exp.</th>
+              <th className="p-2 text-left">Lot</th>
+              <th className="p-2 text-left">Péremption</th>
               <th className="p-2 text-center">Qté</th>
               <th className="p-2 text-right">P.U. HT</th>
               <th className="p-2 text-center">TVA</th>
@@ -149,9 +192,15 @@ export default function InvoiceModal({ isOpen, onClose, sale }) {
                 <tr key={i} className="border-b border-gray-200">
                   <td className="p-2 text-gray-500">{i + 1}</td>
                   <td className="p-2 font-semibold text-gray-900">{p.name}</td>
-                  <td className="p-2 text-gray-600">
-                    {lot.number ? <span className="font-mono">{lot.number}</span> : '—'}
-                    {lot.expiry && <span className="block text-[9px] text-gray-400">Exp. {formatDate(lot.expiry)}</span>}
+                  <td className="p-2 text-gray-700 font-mono text-[10px]">
+                    {lot.number || '—'}
+                  </td>
+                  <td className="p-2 text-gray-700">
+                    {lot.expiry ? (
+                      <span className="font-semibold">{formatDate(lot.expiry)}</span>
+                    ) : (
+                      <span className="text-gray-400">—</span>
+                    )}
                   </td>
                   <td className="p-2 text-center">{p.quantity}</td>
                   <td className="p-2 text-right">{formatMoney(p.price)}</td>

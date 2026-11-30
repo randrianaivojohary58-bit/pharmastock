@@ -6,7 +6,7 @@ import { getSupplierMargins, getSellPrices, getProductsOfSupplier } from '../uti
 const DataContext = createContext({});
 
 // ==========================================
-// HELPERS DE MAPPING (factorisés pour réutilisation)
+// HELPERS DE MAPPING
 // ==========================================
 const mapProductRow = (p) => ({
   ...p,
@@ -28,6 +28,13 @@ const mapProductRow = (p) => ({
   }))
 });
 
+const mapClientRow = (c) => ({
+  ...c,
+  name: c.nom,
+  status: c.statut,
+  creditDays: Number(c.credit_days ?? 15)   // ⬅️ délai de crédit par défaut
+});
+
 const mapSaleRow = (s) => ({
   id: s.id,
   number: s.numero_facture,
@@ -40,6 +47,7 @@ const mapSaleRow = (s) => ({
   paid: s.montant_paye,
   echeance: s.echeance,
   remiseRate: Number(s.remise) || 0,
+  creditDays: s.credit_days ?? null,   // ⬅️ délai de crédit personnalisé par vente
   userName: s.user_name,
   stockDeduit: s.stock_deduit === true,
   products: (s.lignes || []).map(l => ({
@@ -51,6 +59,12 @@ const mapSaleRow = (s) => ({
     tva: l.tva
   }))
 });
+
+// ==========================================
+// HELPER EXPORTÉ : stock réel = somme des lots
+// ==========================================
+export const stockFromLots = (product) =>
+  (product?.lots || []).reduce((s, l) => s + (Number(l.stock) || 0), 0);
 
 export function DataProvider({ children }) {
   const { profile } = useAuth();
@@ -85,8 +99,6 @@ export function DataProvider({ children }) {
   // CHARGEMENT INITIAL
   // ==========================================
   useEffect(() => {
-    // Pas d'utilisateur connecté : on vide les données et on ne charge rien
-    // (la base refuse les requêtes anonymes depuis l'activation du RLS)
     if (!profile) {
       setProducts([]);
       setClients([]);
@@ -100,7 +112,6 @@ export function DataProvider({ children }) {
       return;
     }
 
-    // silent = true : rechargement en arrière-plan (sans écran de chargement)
     async function loadAllData(silent = false) {
       if (!silent) setLoading(true);
       try {
@@ -116,9 +127,7 @@ export function DataProvider({ children }) {
         if (prodData) setProducts(prodData.map(mapProductRow));
 
         const { data: clientData } = await supabase.from('clients').select('*');
-        if (clientData) {
-          setClients(clientData.map(c => ({ ...c, name: c.nom, status: c.statut })));
-        }
+        if (clientData) setClients(clientData.map(mapClientRow));
 
         const { data: supData } = await supabase.from('fournisseurs').select('*');
         if (supData) {
@@ -150,7 +159,7 @@ export function DataProvider({ children }) {
             number: p.numero_facture,
             date: p.date_achat,
             supplier: p.fournisseur?.nom,
-        supplierId: p.fournisseur_id,
+            supplierId: p.fournisseur_id,
             tvaRate: p.taux_tva,
             remiseRate: p.remise,
             status: p.statut,
@@ -193,15 +202,10 @@ export function DataProvider({ children }) {
     }
     loadAllData();
 
-    // ==========================================
-    // ACTUALISATION AUTOMATIQUE (temps réel)
-    // À chaque mouvement dans la base (vente, lot, achat, stock...),
-    // les données sont rechargées automatiquement, sans toucher à la page.
-    // ==========================================
+    // Actualisation automatique (temps réel)
     let timer = null;
     const scheduleRefresh = () => {
       clearTimeout(timer);
-      // Regroupe plusieurs changements rapprochés en un seul rechargement
       timer = setTimeout(() => loadAllData(true), 800);
     };
 
@@ -223,7 +227,6 @@ export function DataProvider({ children }) {
     });
     channel.subscribe();
 
-    // Filet de sécurité : recharge quand on revient sur l'onglet
     const onVisible = () => {
       if (document.visibilityState === 'visible') scheduleRefresh();
     };
@@ -234,7 +237,6 @@ export function DataProvider({ children }) {
       document.removeEventListener('visibilitychange', onVisible);
       supabase.removeChannel(channel);
     };
-    // Recharge à chaque connexion / changement d'utilisateur
   }, [profile?.username]);
 
   // ==========================================
@@ -256,7 +258,7 @@ export function DataProvider({ children }) {
 
   /**
    * Déduit le stock des lots pour une liste de lignes de vente.
-   * Utilise FEFO (First Expired First Out).
+   * Utilise FEFO (First Expired First Out) en commençant par le lot choisi.
    */
   const deductStockForLines = async (lignes) => {
     for (const ligne of lignes) {
@@ -292,7 +294,6 @@ export function DataProvider({ children }) {
         remainingQty -= deduct;
       }
 
-      // Recalcul du stock total du produit
       const { data: lotsAfter } = await supabase
         .from('lots')
         .select('quantite')
@@ -308,8 +309,6 @@ export function DataProvider({ children }) {
 
   /**
    * Restitue le stock des lots pour une liste de lignes de vente.
-   * Si ligne.lot_id est défini, on remet dans ce lot précis.
-   * Sinon, on remet dans le premier lot du produit.
    */
   const restoreStockForLines = async (lignes) => {
     for (const ligne of lignes) {
@@ -384,7 +383,6 @@ export function DataProvider({ children }) {
   // ==========================================
   // EMPLACEMENTS
   // ==========================================
-  // Emplacement = Pièce (rayon) > Équipement (allee) > Niveau (etagere) > Case (casier)
   const getOrCreateLocation = async (rayon, allee, etagere, casier) => {
     const r = (rayon || '').trim();
     const a = (allee || '').trim();
@@ -457,7 +455,7 @@ export function DataProvider({ children }) {
         setProducts(prev => prev.map(p => p.id === existingProduct.id ? updatedProduct : p));
 
         logJournal('Lot', 'Nouveau lot ajouté', `${data.name} - Lot ${newLot.numero_lot}`);
-        
+
         return updatedProduct;
       } else {
         const emplacementId = await getOrCreateLocation(data.rayon, data.allee, data.etagere, data.casier);
@@ -506,9 +504,9 @@ export function DataProvider({ children }) {
 
         const createdProduct = { ...data, id: newDb.id, emplacement_id: emplacementId, lots: initialLots };
         setProducts(prev => [...prev, createdProduct]);
-        
+
         logJournal('Produit', 'Nouveau produit', data.name);
-        
+
         return createdProduct;
       }
     } catch (error) {
@@ -517,15 +515,9 @@ export function DataProvider({ children }) {
     }
   };
 
-  /**
-   * Import en masse du catalogue. Les produits sont créés SANS stock :
-   * le stock entre ensuite par les achats (lot + date de péremption).
-   * Retourne { created, skipped }.
-   */
   const addProductsBulk = async (rows) => {
     const existingIds = new Set(products.map(p => p.id));
 
-    // Codes automatiques : PRD-0001, PRD-0002...
     let next = products.reduce((max, p) => {
       const m = /^PRD-(\d+)$/.exec(p.id || '');
       return m ? Math.max(max, Number(m[1])) : max;
@@ -631,6 +623,7 @@ export function DataProvider({ children }) {
   // CLIENTS
   // ==========================================
   const addClient = async (data) => {
+    const creditDays = Number(data.creditDays) || 15;
     const { data: newDb, error } = await supabase
       .from('clients')
       .insert([{
@@ -641,17 +634,25 @@ export function DataProvider({ children }) {
         email: data.email,
         nif: data.nif,
         fidele: data.fidele,
+        credit_days: creditDays,   // ⬅️ délai de crédit par défaut
         statut: 'Actif'
       }])
       .select()
       .single();
     if (!error && newDb) {
-      setClients(prev => [...prev, { ...data, id: newDb.id, status: 'Actif' }]);
+      setClients(prev => [...prev, {
+        ...data,
+        id: newDb.id,
+        status: 'Actif',
+        name: data.name,
+        creditDays
+      }]);
       logJournal('Client', 'Nouveau client', data.name);
     }
   };
 
   const updateClient = async (id, data) => {
+    const creditDays = Number(data.creditDays) || 15;
     const { error } = await supabase
       .from('clients')
       .update({
@@ -661,11 +662,17 @@ export function DataProvider({ children }) {
         adresse: data.address,
         email: data.email,
         nif: data.nif,
-        fidele: data.fidele
+        fidele: data.fidele,
+        credit_days: creditDays   // ⬅️ délai de crédit par défaut
       })
       .eq('id', id);
     if (!error) {
-      setClients(prev => prev.map(c => c.id === id ? { ...c, ...data } : c));
+      setClients(prev => prev.map(c => c.id === id ? {
+        ...c,
+        ...data,
+        name: data.name,
+        creditDays
+      } : c));
       logJournal('Client', 'Client modifié', data.name);
     }
   };
@@ -704,12 +711,6 @@ export function DataProvider({ children }) {
     }
   };
 
-  /**
-   * Mise à jour d'un fournisseur.
-   * options.applyToProducts = true : recalcule automatiquement les prix de vente
-   * des produits de ce fournisseur avec ses nouvelles marges (prix d'achat inchangé).
-   * Retourne { updatedProducts } = nombre de produits mis à jour.
-   */
   const updateSupplier = async (id, data, options = {}) => {
     const { error } = await supabase
       .from('fournisseurs')
@@ -816,7 +817,6 @@ export function DataProvider({ children }) {
   // ==========================================
   // LOTS (CRUD)
   // ==========================================
-  // Garde produits.stock synchronisé avec la somme des lots (sinon le tableau Produits affiche 0 après rechargement)
   const syncProductStock = async (productId, totalStock) => {
     const { error } = await supabase
       .from('produits')
@@ -959,16 +959,7 @@ export function DataProvider({ children }) {
 
   // ==========================================
   // VENTES
-  // Règle métier : le stock N'EST DÉDUIT qu'à la validation du paiement
   // ==========================================
-
-  /**
-   * Création d'une vente.
-   * - Proforma (statut 'En attente') : NE TOUCHE PAS AU STOCK.
-   *   Le stock sera déduit dans updateSale() quand le caissier validera le paiement.
-   * - Vente déjà encaissée (statut 'Payée' / 'Partielle', ex. admin) :
-   *   le stock est déduit tout de suite et stock_deduit = true.
-   */
   const addSale = async (saleData) => {
     try {
       const isPaidNow = saleData.status === 'Payée' || saleData.status === 'Partielle';
@@ -984,6 +975,7 @@ export function DataProvider({ children }) {
           montant_paye: saleData.paid,
           echeance: saleData.echeance,
           remise: Number(saleData.remiseRate) || 0,
+          credit_days: saleData.creditDays ?? null,   // ⬅️ délai de crédit personnalisé
           user_name: profile?.name || 'Inconnu',
           stock_deduit: isPaidNow
         }])
@@ -1002,7 +994,6 @@ export function DataProvider({ children }) {
       const { error: lignesErr } = await supabase.from('lignes_vente').insert(lignes);
       if (lignesErr) throw lignesErr;
 
-      // Déduction uniquement si le paiement est déjà encaissé
       if (isPaidNow) {
         await deductStockForLines(lignes);
         await reloadProducts();
@@ -1021,21 +1012,9 @@ export function DataProvider({ children }) {
     }
   };
 
-  /**
-   * Mise à jour d'une vente.
-   * 🔑 RÈGLES MÉTIER :
-   *  - Tant que stock_deduit === false (proforma) : on peut modifier client, date
-   *    et produits ; le stock ne bouge pas.
-   *  - Quand le caissier valide (statut 'Payée' ou 'Partielle') et que
-   *    stock_deduit === false : on déduit le stock MAINTENANT (une seule fois).
-   *  - Si la vente repasse à 'En attente' après déduction : on restitue.
-   *  - Une fois le stock déduit, les lignes ne sont plus modifiables ici
-   *    (seuls paiement / statut / échéance changent).
-   */
   const updateSale = async (id, saleData) => {
     const cashierName = profile?.name || 'Inconnu';
     try {
-      // 1. État actuel (avec lignes et flag stock_deduit)
       const { data: currentSale, error: fetchErr } = await supabase
         .from('ventes')
         .select('*, lignes:lignes_vente(*)')
@@ -1048,7 +1027,6 @@ export function DataProvider({ children }) {
       const willBePending = saleData.status === 'En attente';
       const nextDeductedFlag = willBePaid ? true : (willBePending ? false : alreadyDeducted);
 
-      // 2. Proforma non déduite : on peut réécrire les lignes
       let lignesForStock = currentSale.lignes;
       const canRewriteLines =
         !alreadyDeducted && Array.isArray(saleData.products) && saleData.products.length > 0;
@@ -1063,8 +1041,6 @@ export function DataProvider({ children }) {
           tva: p.tva
         }));
 
-        // On insère d'abord les nouvelles lignes, puis on supprime les anciennes
-        // (si l'insertion échoue, rien n'est perdu)
         const oldIds = (currentSale.lignes || []).map(l => l.id);
         const { data: inserted, error: insErr } = await supabase
           .from('lignes_vente')
@@ -1082,16 +1058,16 @@ export function DataProvider({ children }) {
         lignesForStock = inserted;
       }
 
-      // 3. Mise à jour de l'entête
       const headerUpdate = {
         type_paiement: saleData.payment,
         statut: saleData.status,
         montant_paye: saleData.paid,
         echeance: saleData.echeance,
-        stock_deduit: nextDeductedFlag
+        stock_deduit: nextDeductedFlag,
+        credit_days: saleData.creditDays ?? null   // ⬅️ délai de crédit personnalisé
       };
       if (saleData.remiseRate !== undefined) headerUpdate.remise = Number(saleData.remiseRate) || 0;
-      if (willBePaid) headerUpdate.user_name = cashierName; // "Encaissé par"
+      if (willBePaid) headerUpdate.user_name = cashierName;
       if (!alreadyDeducted && saleData.clientId) headerUpdate.client_id = saleData.clientId;
       if (!alreadyDeducted && saleData.date) headerUpdate.date_vente = saleData.date;
 
@@ -1101,18 +1077,14 @@ export function DataProvider({ children }) {
         .eq('id', id);
       if (venteErr) throw venteErr;
 
-      // 4. Gestion du stock
       if (!alreadyDeducted && willBePaid) {
-        // 🔻 Validation du paiement → on déduit maintenant
         await deductStockForLines(lignesForStock);
         await reloadProducts();
       } else if (alreadyDeducted && willBePending) {
-        // 🔺 Retour en attente → on restitue
         await restoreStockForLines(currentSale.lignes);
         await reloadProducts();
       }
 
-      // 5. Mise à jour locale
       if (canRewriteLines) {
         await reloadSales();
       } else {
@@ -1124,6 +1096,7 @@ export function DataProvider({ children }) {
             paid: saleData.paid,
             echeance: saleData.echeance,
             remiseRate: saleData.remiseRate ?? s.remiseRate,
+            creditDays: saleData.creditDays ?? s.creditDays,
             userName: willBePaid ? cashierName : s.userName,
             stockDeduit: nextDeductedFlag
           } : s)
@@ -1141,11 +1114,6 @@ export function DataProvider({ children }) {
     }
   };
 
-  /**
-   * Suppression d'une vente.
-   * 🔑 RÈGLE MÉTIER : on ne restitue le stock que si stock_deduit === true
-   *    (c.-à-d. si le paiement avait été validé).
-   */
   const deleteSale = async (id) => {
     const { data: currentSale, error: fetchErr } = await supabase
       .from('ventes')
@@ -1154,11 +1122,9 @@ export function DataProvider({ children }) {
       .single();
     if (fetchErr) throw fetchErr;
 
-    // 1. Supprimer la vente : si cela échoue, le stock n'est pas touché
     const { error } = await supabase.from('ventes').delete().eq('id', id);
     if (error) throw error;
 
-    // 2. Restituer le stock seulement si la vente l'avait déduit
     if (currentSale?.stock_deduit) {
       await restoreStockForLines(currentSale.lignes);
       await reloadProducts();

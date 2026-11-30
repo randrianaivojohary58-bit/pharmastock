@@ -95,7 +95,7 @@ export default function Clients() {
                 }`}>{c.status}</span>
                 {c.fidele && (
                   <span className="px-2 py-1 rounded-full text-[10px] font-bold bg-yellow-100 text-yellow-700">
-                    Crédit {CREDIT_DAYS} jours
+                    Crédit {c.creditDays || CREDIT_DAYS} jours
                   </span>
                 )}
                 {overdue > 0 && (

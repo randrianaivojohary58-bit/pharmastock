@@ -7,7 +7,7 @@ import { formatMoney } from '../../utils/format';
 import { formatDate } from '../../utils/dates';
 import { getLotPromo, applyPromo } from '../../utils/promotions';
 import { todayStr, addDaysStr, isOverdue, CREDIT_DAYS } from '../../utils/salesStats';
-import { FileText, Receipt, Lock, AlertCircle, Clock, Star } from 'lucide-react';
+import { FileText, Receipt, Lock, AlertCircle, Clock, Star, Plus, X } from 'lucide-react';
 
 // Prix selon le type de client, avec la promotion éventuelle du LOT choisi
 const getPriceForClient = (product, clientType, lotId) => {
@@ -23,8 +23,47 @@ const getBasePrice = (product, clientType) => {
   return product.price;
 };
 
+// ===== Helpers "jours restants" pour les lots FEFO =====
+const daysLeftOf = (expiry) => {
+  if (!expiry) return null;
+  return Math.ceil((new Date(expiry) - new Date()) / (1000 * 60 * 60 * 24));
+};
+
+const daysBadgeClass = (d) => {
+  if (d === null) return 'bg-gray-100 text-gray-500';
+  if (d < 0) return 'bg-red-100 text-red-700';
+  if (d <= 30) return 'bg-red-50 text-red-600';
+  if (d <= 90) return 'bg-orange-100 text-orange-700';
+  return 'bg-emerald-100 text-emerald-700';
+};
+
+// Plan FEFO : répartit une quantité sur les lots d'un produit
+const computeFefoPlan = (product, selectedLotId, quantity) => {
+  if (!product) return { plan: [], missing: quantity, available: 0 };
+  const lotsWithStock = (product.lots || [])
+    .filter(l => l.stock > 0)
+    .sort((a, b) => new Date(a.expiry) - new Date(b.expiry));
+  const selected = lotsWithStock.find(l => l.id === selectedLotId);
+  const ordered = selected
+    ? [selected, ...lotsWithStock.filter(l => l.id !== selectedLotId)]
+    : lotsWithStock;
+  const plan = [];
+  let remaining = quantity;
+  for (const lot of ordered) {
+    if (remaining <= 0) break;
+    const take = Math.min(lot.stock, remaining);
+    plan.push({ lotId: lot.id, expiry: lot.expiry, stock: lot.stock, qty: take, full: take === lot.stock });
+    remaining -= take;
+  }
+  const available = lotsWithStock.reduce((s, l) => s + l.stock, 0);
+  return { plan, missing: Math.max(remaining, 0), available };
+};
+
+const CLIENT_TYPES = ['Pharmacie', 'Clinique', 'Hôpital', 'Revendeur', 'Grossiste', 'Particulier'];
+const CREDIT_PRESETS = [15, 30, 45, 60];
+
 export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCredit = false }) {
-  const { products, clients, sales, addSale, updateSale } = useData();
+  const { products, clients, sales, addSale, updateSale, addClient } = useData();
   const { profile } = useAuth();
   const { showToast } = useToast();
   const isEdit = !!sale;
@@ -34,9 +73,20 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
 
   const [docType, setDocType] = useState('Facture');
 
+  // Panneau "nouveau client" inline
+  const [showNewClient, setShowNewClient] = useState(false);
+  const [newClient, setNewClient] = useState({
+    name: '', type: 'Revendeur', phone: '', fidele: false,
+    creditDays: CREDIT_DAYS
+  });
+  const [creatingClient, setCreatingClient] = useState(false);
+
   const [form, setForm] = useState({
     client: '', date: todayStr(),
-    payment: 'Espèces', paid: 0, remise: 0, echeance: '', lines: []
+    payment: 'Espèces', paid: 0, remise: 0,
+    creditDays: CREDIT_DAYS,
+    echeance: '',
+    lines: []
   });
 
   const clientOptions = clients.map(c => `${c.name} (${c.type})`);
@@ -48,7 +98,6 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
   const isFidele = !!selectedClient?.fidele;
   const isCredit = form.payment === 'Crédit';
 
-  // Factures déjà livrées, non soldées et en retard pour ce client
   const overdueSales = sales.filter(s =>
     s.client === selectedClientName && isOverdue(s) && s.id !== sale?.id
   );
@@ -58,7 +107,6 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
     !isFidele ? 'Le paiement à crédit est réservé aux clients fidèles.' :
     overdueSales.length > 0 ? `Ce client a ${overdueSales.length} facture(s) en retard de paiement.` : '';
 
-  // Quantité déjà réservée dans des proformas non payées
   const getReservedQty = (productId) => {
     if (!sales) return 0;
     return sales
@@ -70,22 +118,28 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
 
   useEffect(() => {
     if (sale) {
+      let savedCreditDays = sale.creditDays;
+      if (savedCreditDays == null && sale.echeance && sale.date) {
+        const diff = Math.round((new Date(sale.echeance) - new Date(sale.date)) / (1000 * 60 * 60 * 24));
+        if (diff > 0) savedCreditDays = diff;
+      }
+      if (savedCreditDays == null) savedCreditDays = CREDIT_DAYS;
+
       setForm({
         client: `${sale.client} (${sale.clientType})`,
         date: sale.date,
-        // "En attente" n'est pas un moyen de paiement : on propose Espèces par défaut
         payment: startAsCredit && sale.status === 'En attente'
           ? 'Crédit'
           : (sale.payment === 'En attente' ? 'Espèces' : sale.payment),
         paid: sale.paid,
         remise: sale.remiseRate || 0,
-        // le délai de 15 jours démarre à la validation, pas à la date de la proforma
+        creditDays: savedCreditDays,
         echeance: startAsCredit && sale.status === 'En attente'
-          ? addDaysStr(todayStr(), CREDIT_DAYS)
+          ? addDaysStr(todayStr(), savedCreditDays)
           : (sale.echeance || ''),
         lines: sale.products.map(p => {
           const product = products.find(prod => prod.id === p.productId);
-          const lotObj = product?.lots.find(lo => lo._db_id === p.lot || lo.id === p.lot);
+          const lotObj = product?.lots.find(lo => lo._dbId === p.lot || lo.id === p.lot);
           const lotId = lotObj ? lotObj.id : (p.lot || '');
           return {
             productId: p.productId,
@@ -102,10 +156,13 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
         payment: isMagasinier ? 'En attente' : 'Espèces',
         paid: 0,
         remise: 0,
+        creditDays: CREDIT_DAYS,
         echeance: '',
         lines: [{ productId: '', lot: '', quantity: 1, price: 0 }]
       });
     }
+    setShowNewClient(false);
+    setNewClient({ name: '', type: 'Revendeur', phone: '', fidele: false, creditDays: CREDIT_DAYS });
   }, [sale, isOpen, products, isMagasinier, startAsCredit]);
 
   useEffect(() => {
@@ -143,24 +200,24 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
 
     if (field === 'lot') {
       const product = products.find(p => p.id === newLines[i].productId);
-      const selectedLot = product?.lots.find(l => l.id === value);
-      if (selectedLot && newLines[i].quantity > selectedLot.stock) {
-        newLines[i].quantity = selectedLot.stock;
-      }
-      // Le prix suit le lot choisi (promotion éventuelle du lot)
       if (product) newLines[i].price = getPriceForClient(product, clientType, value);
+    }
+
+    if (field === 'quantity') {
+      const product = products.find(p => p.id === newLines[i].productId);
+      const totalStock = (product?.lots || []).reduce((s, l) => s + (l.stock || 0), 0);
+      const n = Number(value);
+      if (!Number.isNaN(n)) newLines[i].quantity = Math.min(Math.max(n, 0), totalStock);
     }
 
     setForm({ ...form, lines: newLines });
   };
 
-  // Libellé d'un produit dans la liste : son nom, avec le code si plusieurs produits portent le même nom
   const productLabel = (p) => {
     const sameName = products.filter(x => (x.name || '').toLowerCase() === (p.name || '').toLowerCase()).length;
     return sameName > 1 ? `${p.name} (${p.id})` : p.name;
   };
 
-  // Saisie dans le champ produit : si le texte correspond à un produit proposé, il est sélectionné
   const handleProductText = (i, text, available) => {
     const t = text.trim().toLowerCase();
     const match = t && (
@@ -187,7 +244,11 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
 
   const getLineInfo = (line) => {
     const product = products.find(p => p.id === line.productId);
-    if (!product) return { price: 0, tva: 0, total: 0, stock: 0, remaining: 0, lotStock: 0, lotRemaining: 0, hasLots: false, reserved: 0, available: 0 };
+    if (!product) return {
+      price: 0, tva: 0, total: 0, stock: 0, remaining: 0,
+      lotStock: 0, lotRemaining: 0, hasLots: false,
+      reserved: 0, available: 0, fefoPlan: [], fefoMissing: 0, lotsTotal: 0, lotCount: 0
+    };
 
     const price = line.price || product.price;
     const total = line.quantity * price;
@@ -204,11 +265,18 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
     const reserved = getReservedQty(line.productId);
     const available = Math.max(stock - reserved, 0);
 
-    return { price, tva: product.tva, total, stock, remaining, lotStock, lotRemaining, hasLots, reserved, available };
+    const { plan: fefoPlan, missing: fefoMissing, available: lotsTotal } =
+      computeFefoPlan(product, line.lot, line.quantity);
+
+    return {
+      price, tva: product.tva, total, stock, remaining,
+      lotStock, lotRemaining, hasLots, reserved, available,
+      fefoPlan, fefoMissing, lotsTotal,
+      lotCount: fefoPlan.length
+    };
   };
 
   const subtotalHT = form.lines.reduce((s, l) => s + getLineInfo(l).total, 0);
-  // Remise en % : appliquée sur le HT, avant TVA
   const remiseRate = Math.min(Math.max(Number(form.remise) || 0, 0), 100);
   const remiseAmount = subtotalHT * remiseRate / 100;
   const totalTVA = form.lines.reduce((s, l) => s + getLineInfo(l).total * (getLineInfo(l).tva / 100), 0) * (1 - remiseRate / 100);
@@ -216,15 +284,14 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
   const rest = Math.max(totalTTC - form.paid, 0);
 
   const isCaisseMode = isEdit && isCaissier;
-
-  // Le bouton Proforma n'apparaît qu'en création, ou en modification d'une vente encore "En attente"
   const canPrintProforma = !isCaisseMode && (!isEdit || sale?.status === 'En attente');
 
-  // Statut d'une vente selon ce qui a été payé
-  //  - tout payé                       → Payée
-  //  - acompte                         → Partielle
-  //  - crédit accordé (client fidèle)  → Partielle même à 0 : la marchandise est livrée, le stock est déduit
-  //  - sinon                           → En attente (proforma)
+  const hasLotOverflow = form.lines.some(l => {
+    if (!l.productId) return false;
+    const info = getLineInfo(l);
+    return l.quantity > info.available;
+  });
+
   const computeStatus = (paid, total) => {
     if (total > 0 && paid + 0.5 >= total) return 'Payée';
     if (paid > 0) return 'Partielle';
@@ -232,35 +299,109 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
     return 'En attente';
   };
 
-  // Vérifie les règles de crédit. Ne bloque JAMAIS l'enregistrement d'un paiement
-  // sur une vente déjà à crédit (statut Partielle).
   const validateCredit = (total) => {
     const needsCredit = isCredit && form.paid + 0.5 < total && sale?.status !== 'Partielle';
     if (!needsCredit) return true;
     if (creditProblem) { showToast('Crédit refusé', creditProblem, 'error'); return false; }
+    if (!form.creditDays || Number(form.creditDays) <= 0) {
+      showToast('Attention', 'Le délai de crédit doit être supérieur à 0 jour', 'error');
+      return false;
+    }
     if (!form.echeance) { showToast('Attention', "Indiquez la date d'échéance", 'error'); return false; }
     if (form.echeance < form.date) { showToast('Attention', "L'échéance doit être après la date de vente", 'error'); return false; }
     return true;
   };
 
-  // En caisse, les 15 jours démarrent aujourd'hui (jour de la livraison) ; sinon à la date de vente
   const creditBase = isCaisseMode ? todayStr() : form.date;
 
-  const handlePaymentChange = (value) => {
+  const recomputeEcheance = (days, base) => {
+    const d = Number(days) || 0;
+    if (d <= 0) return '';
+    return addDaysStr(base || form.date, d);
+  };
+
+  // 🔑 Reprend le délai de crédit par défaut du client sélectionné
+  useEffect(() => {
+    if (!selectedClient) return;
+    if (isEdit && sale) return;          // en édition, on garde le délai déjà enregistré
+    if (!selectedClient.fidele) return;  // pas fidèle → pas de crédit
+    const days = Number(selectedClient.creditDays) || CREDIT_DAYS;
     setForm(prev => ({
       ...prev,
-      payment: value,
-      echeance:
-        value === 'Crédit' ? (prev.echeance || addDaysStr(creditBase, CREDIT_DAYS))
-        : (prev.payment === 'Crédit' ? '' : prev.echeance)
+      creditDays: days,
+      echeance: prev.payment === 'Crédit'
+        ? recomputeEcheance(days, isCaisseMode ? todayStr() : prev.date)
+        : prev.echeance
+    }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedClient?.id]);
+
+  const handlePaymentChange = (value) => {
+    setForm(prev => {
+      const nextCreditDays = prev.creditDays || CREDIT_DAYS;
+      const base = isCaisseMode ? todayStr() : prev.date;
+      return {
+        ...prev,
+        payment: value,
+        echeance:
+          value === 'Crédit'
+            ? (prev.echeance || recomputeEcheance(nextCreditDays, base))
+            : (prev.payment === 'Crédit' ? '' : prev.echeance)
+      };
+    });
+  };
+
+  const handleCreditDaysChange = (value) => {
+    const n = Number(value);
+    if (Number.isNaN(n)) return;
+    const days = Math.max(0, Math.min(365, Math.round(n)));
+    setForm(prev => ({
+      ...prev,
+      creditDays: days,
+      echeance: recomputeEcheance(days, isCaisseMode ? todayStr() : prev.date)
     }));
   };
 
-  // Validation + construction des données (partagé entre "Enregistrer" et "Proforma")
+  const handleDateChange = (value) => {
+    setForm(prev => {
+      const nextEcheance = prev.payment === 'Crédit'
+        ? recomputeEcheance(prev.creditDays || CREDIT_DAYS, value)
+        : prev.echeance;
+      return { ...prev, date: value, echeance: nextEcheance };
+    });
+  };
+
+  // ===== CRÉATION CLIENT INLINE =====
+  const handleCreateClient = async () => {
+    const name = newClient.name.trim();
+    if (!name) { showToast('Attention', 'Le nom du client est requis', 'error'); return; }
+    if (clients.some(c => c.name.toLowerCase() === name.toLowerCase())) {
+      showToast('Attention', 'Un client avec ce nom existe déjà', 'error');
+      return;
+    }
+    setCreatingClient(true);
+    try {
+      await addClient({
+        name, type: newClient.type,
+        phone: newClient.phone.trim(),
+        address: '', email: '', nif: '',
+        fidele: newClient.fidele,
+        creditDays: newClient.fidele ? Number(newClient.creditDays) || CREDIT_DAYS : CREDIT_DAYS
+      });
+      setForm(prev => ({ ...prev, client: `${name} (${newClient.type})` }));
+      setShowNewClient(false);
+      setNewClient({ name: '', type: 'Revendeur', phone: '', fidele: false, creditDays: CREDIT_DAYS });
+      showToast('Succès', `Client « ${name} » créé et sélectionné`);
+    } catch (err) {
+      showToast('Erreur', err?.message || 'Création du client impossible', 'error');
+    } finally {
+      setCreatingClient(false);
+    }
+  };
+
   const buildSaleData = (asProforma = false) => {
     if (!selectedClient) { showToast('Attention', 'Sélectionnez un client dans la liste', 'error'); return null; }
 
-    // Un même produit ne peut apparaître que sur une seule ligne
     const ids = form.lines.map(l => l.productId).filter(Boolean);
     if (new Set(ids).size !== ids.length) {
       showToast('Attention', 'Le même produit est présent sur plusieurs lignes', 'error');
@@ -275,7 +416,8 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
         return null;
       }
       if (line.quantity > info.available) {
-        showToast('Stock insuffisant', `Disponible : ${info.available} ctn (${info.reserved} réservé(s) en proforma)`, 'error');
+        showToast('Stock insuffisant', `Disponible : ${info.available} ctn` +
+          (info.reserved > 0 ? ` (${info.reserved} réservé(s) en proforma)` : ''), 'error');
         return null;
       }
     }
@@ -295,8 +437,8 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
       return {
         productId: l.productId,
         name: product?.name || 'Produit inconnu',
-        lot: lotObj?._db_id || null,   // UUID pour Supabase
-        lotLabel: l.lot,               // numéro lisible pour l'affichage
+        lot: lotObj?._dbId || null,
+        lotLabel: l.lot,
         quantity: l.quantity,
         price: l.price || product?.price || 0,
         tva: product?.tva || 0
@@ -317,6 +459,7 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
       payment: forcePending ? 'En attente' : form.payment,
       status,
       paid: paidAmount,
+      creditDays: isCredit && !forcePending ? form.creditDays : null,
       echeance: forcePending ? null : (form.echeance || null)
     };
   };
@@ -331,8 +474,8 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
     }
   };
 
-  // 🧾 Bouton "Facture proforma" : enregistre en "En attente" puis ouvre le document
   const handleProforma = async () => {
+    if (hasLotOverflow) { showToast('Stock insuffisant', 'Corrigez les quantités avant d\'enregistrer.', 'error'); return; }
     const saleData = buildSaleData(true);
     if (!saleData) return;
     try {
@@ -345,14 +488,11 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
   };
 
   const handleSave = async () => {
+    if (hasLotOverflow) { showToast('Stock insuffisant', 'Corrigez les quantités.', 'error'); return; }
     if (!isCaisseMode && !selectedClient) { showToast('Attention', 'Sélectionnez un client dans la liste', 'error'); return; }
 
-    // 🔒 MODE CAISSE : validation du paiement uniquement
     if (isCaisseMode) {
-      if (!sale) {
-        showToast('Erreur', 'Action non autorisée', 'error');
-        return;
-      }
+      if (!sale) { showToast('Erreur', 'Action non autorisée', 'error'); return; }
       if (!validateCredit(totalTTC)) return;
 
       const saleData = {
@@ -362,17 +502,14 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
         clientType: sale.clientType,
         clientId: sale.clientId,
         products: sale.products.map(p => ({
-          productId: p.productId,
-          name: p.name,
-          lot: p.lot, // déjà l'UUID en provenance de la DB
-          quantity: p.quantity,
-          price: p.price,
-          tva: p.tva
+          productId: p.productId, name: p.name, lot: p.lot,
+          quantity: p.quantity, price: p.price, tva: p.tva
         })),
         payment: form.payment,
         status: computeStatus(form.paid, totalTTC),
         paid: form.paid,
         remiseRate,
+        creditDays: isCredit ? form.creditDays : null,
         echeance: form.echeance || null
       };
       try {
@@ -410,13 +547,26 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
           {canPrintProforma && (
             <button
               onClick={handleProforma}
-              className="px-4 py-2 bg-orange-50 text-orange-700 border border-orange-200 rounded-lg text-xs font-semibold hover:bg-orange-100 flex items-center gap-1.5"
+              disabled={hasLotOverflow}
+              className={`px-4 py-2 rounded-lg text-xs font-semibold flex items-center gap-1.5 ${
+                hasLotOverflow
+                  ? 'bg-gray-100 text-gray-400 border border-gray-200 cursor-not-allowed'
+                  : 'bg-orange-50 text-orange-700 border border-orange-200 hover:bg-orange-100'
+              }`}
             >
               <FileText className="w-3.5 h-3.5" /> Facture proforma
             </button>
           )}
 
-          <button onClick={handleSave} className="px-4 py-2 bg-emerald-600 text-white rounded-lg text-xs hover:bg-emerald-700 font-semibold shadow-sm">
+          <button
+            onClick={handleSave}
+            disabled={hasLotOverflow}
+            className={`px-4 py-2 rounded-lg text-xs font-semibold shadow-sm ${
+              hasLotOverflow
+                ? 'bg-gray-300 text-white cursor-not-allowed'
+                : 'bg-emerald-600 text-white hover:bg-emerald-700'
+            }`}
+          >
             {isCaisseMode ? 'Valider le paiement' : (isMagasinier ? 'Envoyer à la caisse' : 'Enregistrer la vente')}
           </button>
         </>
@@ -452,7 +602,16 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
             </div>
           ) : (
             <div>
-              <label className="block text-xs font-medium mb-2">Client *</label>
+              <div className="flex items-center justify-between mb-2">
+                <label className="block text-xs font-medium">Client *</label>
+                <button
+                  type="button"
+                  onClick={() => setShowNewClient(v => !v)}
+                  className="text-[11px] font-semibold text-emerald-700 hover:text-emerald-800 flex items-center gap-1"
+                >
+                  {showNewClient ? <><X className="w-3 h-3" /> Annuler</> : <><Plus className="w-3 h-3" /> Nouveau client</>}
+                </button>
+              </div>
               <input
                 list="sale-clients"
                 value={form.client}
@@ -469,6 +628,80 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
               {form.client && !selectedClient && (
                 <div className="mt-1 text-[10px] text-red-600">Choisissez un client dans la liste.</div>
               )}
+
+              {showNewClient && (
+                <div className="mt-2 rounded-lg border border-emerald-200 bg-emerald-50/60 p-3 space-y-2">
+                  <p className="text-[11px] font-semibold text-emerald-800">Créer un nouveau client</p>
+                  <input
+                    value={newClient.name}
+                    onChange={(e) => setNewClient(n => ({ ...n, name: e.target.value }))}
+                    placeholder="Nom du client *"
+                    className="w-full h-9 px-3 border border-emerald-200 rounded-lg text-xs"
+                  />
+                  <div className="grid grid-cols-2 gap-2">
+                    <select
+                      value={newClient.type}
+                      onChange={(e) => setNewClient(n => ({ ...n, type: e.target.value }))}
+                      className="h-9 px-2 border border-emerald-200 rounded-lg text-xs"
+                    >
+                      {CLIENT_TYPES.map(t => <option key={t}>{t}</option>)}
+                    </select>
+                    <input
+                      value={newClient.phone}
+                      onChange={(e) => setNewClient(n => ({ ...n, phone: e.target.value }))}
+                      placeholder="Téléphone"
+                      className="h-9 px-3 border border-emerald-200 rounded-lg text-xs"
+                    />
+                  </div>
+                  <label className="flex items-center gap-2 text-[11px] text-gray-700">
+                    <input
+                      type="checkbox"
+                      checked={newClient.fidele}
+                      onChange={(e) => setNewClient(n => ({ ...n, fidele: e.target.checked }))}
+                      className="w-4 h-4 accent-emerald-600"
+                    />
+                    Client fidèle
+                  </label>
+                  {newClient.fidele && (
+                    <div className="flex items-center gap-2 text-[11px]">
+                      <label className="text-gray-700">Délai de crédit</label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={365}
+                        value={newClient.creditDays ?? CREDIT_DAYS}
+                        onChange={(e) => setNewClient(n => ({ ...n, creditDays: Number(e.target.value) || CREDIT_DAYS }))}
+                        className="w-20 h-8 px-2 border border-emerald-200 rounded-lg text-xs text-center font-bold bg-white"
+                      />
+                      <span className="text-gray-600">jours</span>
+                    </div>
+                  )}
+                  <div className="flex justify-end gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowNewClient(false);
+                        setNewClient({ name: '', type: 'Revendeur', phone: '', fidele: false, creditDays: CREDIT_DAYS });
+                      }}
+                      className="px-3 py-1.5 border border-gray-200 rounded-lg text-[11px]"
+                    >
+                      Annuler
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleCreateClient}
+                      disabled={creatingClient || !newClient.name.trim()}
+                      className={`px-3 py-1.5 rounded-lg text-[11px] font-semibold text-white ${
+                        creatingClient || !newClient.name.trim()
+                          ? 'bg-gray-300 cursor-not-allowed'
+                          : 'bg-emerald-600 hover:bg-emerald-700'
+                      }`}
+                    >
+                      {creatingClient ? 'Création…' : 'Créer et sélectionner'}
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
@@ -477,7 +710,7 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
             <input
               type="date"
               value={form.date}
-              onChange={(e) => setForm({ ...form, date: e.target.value })}
+              onChange={(e) => handleDateChange(e.target.value)}
               disabled={isCaisseMode}
               className="w-full h-10 px-3 border border-gray-200 rounded-lg text-xs disabled:bg-gray-50 disabled:text-gray-500"
             />
@@ -487,7 +720,7 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
             <div className="col-span-2 flex items-center gap-2 text-[11px] bg-yellow-50 border border-yellow-200 text-yellow-800 rounded-lg px-3 py-2">
               <Star className="w-3.5 h-3.5 fill-yellow-500 text-yellow-500 shrink-0" />
               <span>
-                <strong>Client fidèle</strong> : peut payer à crédit sous {CREDIT_DAYS} jours.
+                <strong>Client fidèle</strong> : peut payer à crédit ({selectedClient?.creditDays || CREDIT_DAYS} j par défaut, modifiable ci-dessous).
                 {overdueSales.length > 0 && <strong className="text-red-600"> {overdueSales.length} facture(s) en retard.</strong>}
               </span>
             </div>
@@ -551,17 +784,51 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
               </div>
 
               {isCredit && (
-                <div className={`col-span-2 rounded-xl border p-3 flex flex-wrap items-center justify-between gap-3 ${
+                <div className={`col-span-2 rounded-xl border p-3 space-y-3 ${
                   creditProblem ? 'bg-red-50 border-red-200' : 'bg-emerald-50 border-emerald-200'
                 }`}>
-                  <div>
-                    <p className={`text-xs font-bold ${creditProblem ? 'text-red-700' : 'text-emerald-800'}`}>Paiement à crédit</p>
-                    <p className={`text-[11px] ${creditProblem ? 'text-red-600' : 'text-emerald-700'}`}>
-                      {creditProblem || `La marchandise est livrée maintenant. Reste à payer : ${formatMoney(rest)}.`}
-                    </p>
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <p className={`text-xs font-bold ${creditProblem ? 'text-red-700' : 'text-emerald-800'}`}>Paiement à crédit</p>
+                      <p className={`text-[11px] ${creditProblem ? 'text-red-600' : 'text-emerald-700'}`}>
+                        {creditProblem || `La marchandise est livrée maintenant. Reste à payer : ${formatMoney(rest)}.`}
+                      </p>
+                    </div>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <label className="text-xs font-medium">Échéance *</label>
+
+                  <div className="flex flex-wrap items-center gap-3">
+                    <label className="text-xs font-medium">Délai de crédit</label>
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="number"
+                        min={1}
+                        max={365}
+                        value={form.creditDays}
+                        onChange={(e) => handleCreditDaysChange(e.target.value)}
+                        className="w-20 h-9 px-2 border border-gray-200 rounded-lg text-xs text-center font-bold bg-white"
+                      />
+                      <span className="text-xs text-gray-600">jours</span>
+                    </div>
+                    <div className="flex gap-1">
+                      {CREDIT_PRESETS.map(d => (
+                        <button
+                          key={d}
+                          type="button"
+                          onClick={() => handleCreditDaysChange(d)}
+                          className={`px-2.5 py-1 rounded-md text-[11px] font-semibold border ${
+                            Number(form.creditDays) === d
+                              ? 'bg-emerald-600 text-white border-emerald-600'
+                              : 'bg-white text-emerald-700 border-emerald-200 hover:bg-emerald-50'
+                          }`}
+                        >
+                          {d} j
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label className="text-xs font-medium">Échéance</label>
                     <input
                       type="date"
                       value={form.echeance}
@@ -569,13 +836,9 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
                       onChange={(e) => setForm({ ...form, echeance: e.target.value })}
                       className="h-9 px-2 border border-gray-200 rounded-lg text-xs bg-white"
                     />
-                    <button
-                      type="button"
-                      onClick={() => setForm({ ...form, echeance: addDaysStr(creditBase, CREDIT_DAYS) })}
-                      className="h-9 px-3 bg-white border border-gray-200 rounded-lg text-xs font-semibold hover:bg-gray-50"
-                    >
-                      +{CREDIT_DAYS} j
-                    </button>
+                    <span className="text-[10px] text-gray-500">
+                      Calculée automatiquement ({form.creditDays} j après la date de vente)
+                    </span>
                   </div>
                 </div>
               )}
@@ -596,12 +859,10 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
               const lots = product?.lots.filter(l => l.stock > 0).sort((a, b) => new Date(a.expiry) - new Date(b.expiry)) || [];
               const info = getLineInfo(line);
 
-              // Produits déjà choisis sur les AUTRES lignes : on ne les propose plus
               const usedIds = form.lines
                 .filter((_, idx) => idx !== i)
                 .map(l => l.productId)
                 .filter(Boolean);
-              // La liste ne propose que les produits pas encore ajoutés sur une autre ligne
               const availableProducts = products.filter(p => !usedIds.includes(p.id));
               const typedText = line.productText ?? (product ? productLabel(product) : '');
 
@@ -625,7 +886,6 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
                       value={typedText}
                       onChange={(e) => handleProductText(i, e.target.value, availableProducts)}
                       onBlur={() => {
-                        // Si un produit est choisi, on réaffiche son libellé complet
                         if (line.productId && line.productText !== undefined) updateLine(i, 'productText', undefined);
                       }}
                       placeholder="Rechercher ou sélectionner un produit..."
@@ -635,18 +895,16 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
                       }`}
                     />
                     <datalist id={`sale-products-${i}`}>
-                      {availableProducts.map(p => (
-                        <option
-                          key={p.id}
-                          value={productLabel(p)}
-                          label={`${p.id} · Stock ${p.stock || 0}${(p.lots || []).some(l => l.stock > 0 && l.promoRate > 0) ? ' · PROMO' : ''}`}
-                        />
-                      ))}
+                      {availableProducts.map(p => {
+                        const fefo = (p.lots || []).filter(l => l.stock > 0).sort((a, b) => new Date(a.expiry) - new Date(b.expiry))[0];
+                        const d = fefo ? daysLeftOf(fefo.expiry) : null;
+                        const fefoTxt = fefo ? ` · FEFO ${fefo.id}${d !== null ? ` (${d < 0 ? 'expiré' : d + 'j'})` : ''}` : '';
+                        const promo = (p.lots || []).some(l => l.stock > 0 && l.promoRate > 0) ? ' · PROMO' : '';
+                        return <option key={p.id} value={productLabel(p)} label={`${p.id} · Stock ${p.stock || 0}${fefoTxt}${promo}`} />;
+                      })}
                     </datalist>
                     {typedText && !product && (
-                      <div className="mt-1 text-[10px] text-red-600">
-                        Choisissez un produit dans la liste (déjà ajouté ou introuvable).
-                      </div>
+                      <div className="mt-1 text-[10px] text-red-600">Choisissez un produit dans la liste (déjà ajouté ou introuvable).</div>
                     )}
                     {product && (
                       <div className="mt-1.5 text-[10px] text-gray-500">
@@ -661,15 +919,69 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
                         <AlertCircle className="w-3 h-3" /> Épuisé
                       </div>
                     ) : (
-                      <select value={line.lot || ''} onChange={(e) => updateLine(i, 'lot', e.target.value)} className="w-full h-10 px-3 border border-gray-200 rounded-lg text-xs" disabled={!product}>
-                        <option value="">Lot FEFO</option>
-                        {lots.map(l => (
-                          <option key={l.id} value={l.id}>
-                            {l.id} ({formatDate(l.expiry)}) - {l.stock}{l.promoRate > 0 ? ` · PROMO -${l.promoRate}%` : ''}
-                          </option>
-                        ))}
+                      <select
+                        value={line.lot || ''}
+                        onChange={(e) => updateLine(i, 'lot', e.target.value)}
+                        className="w-full h-10 px-3 border border-gray-200 rounded-lg text-xs"
+                        disabled={!product}
+                      >
+                        <option value="">Lot FEFO (auto)</option>
+                        {lots.map(l => {
+                          const d = daysLeftOf(l.expiry);
+                          const daysTxt = d === null ? '' : d < 0 ? ` · expiré (${Math.abs(d)}j)` : ` · ${d}j`;
+                          const promo = l.promoRate > 0 ? ` · PROMO -${l.promoRate}%` : '';
+                          return (
+                            <option key={l.id} value={l.id}>
+                              {`${l.id} (${formatDate(l.expiry)})${daysTxt} · ${l.stock} ctn${promo}`}
+                            </option>
+                          );
+                        })}
                       </select>
                     )}
+
+                    {product && line.lot && (() => {
+                      const selectedLot = product.lots?.find(l => l.id === line.lot);
+                      if (!selectedLot) return null;
+                      const d = daysLeftOf(selectedLot.expiry);
+                      return (
+                        <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[10px]">
+                          <span className={`px-2 py-1 rounded-md font-bold ${daysBadgeClass(d)}`}>
+                            {d === null ? 'Pas de date' : d < 0 ? `Expiré depuis ${Math.abs(d)} j` : d === 0 ? "Expire aujourd'hui" : `Expire dans ${d} j`}
+                          </span>
+                          <span className="text-gray-500">
+                            Lot : <strong className="text-emerald-700">{selectedLot.stock} ctn</strong>
+                          </span>
+                          {selectedLot.promoRate > 0 && (
+                            <span className="px-2 py-1 rounded-md bg-orange-100 text-orange-700 font-bold">PROMO -{selectedLot.promoRate}%</span>
+                          )}
+                        </div>
+                      );
+                    })()}
+
+                    {product && info.fefoPlan.length > 1 && (
+                      <div className="mt-1.5 rounded-md border border-sky-200 bg-sky-50 px-2 py-1.5 text-[10px] text-sky-800 space-y-0.5">
+                        <div className="font-bold">Répartition FEFO :</div>
+                        {info.fefoPlan.map(p => {
+                          const d = daysLeftOf(p.expiry);
+                          return (
+                            <div key={p.lotId} className="flex items-center justify-between gap-2">
+                              <span className="truncate">
+                                {p.lotId}
+                                {d !== null && <span className="text-sky-600"> · {d < 0 ? 'expiré' : d + 'j'}</span>}
+                              </span>
+                              <strong>{p.qty} ctn{p.full ? ' (entier)' : ''}</strong>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {product && info.fefoMissing > 0 && (
+                      <div className="mt-1.5 px-2 py-1 rounded-md bg-red-50 border border-red-200 text-[10px] text-red-700 font-bold">
+                        ⚠ Il manque {info.fefoMissing} ctn : stock total {info.lotsTotal} ctn.
+                      </div>
+                    )}
+
                     {product && getLotPromo(product, line.lot) > 0 && (
                       <div className="mt-1.5 px-2 py-1 bg-orange-50 border border-orange-200 rounded text-[10px] text-orange-700 font-semibold">
                         Promo lot -{getLotPromo(product, line.lot)}% :{' '}
@@ -681,11 +993,20 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
 
                   <div className="col-span-2">
                     <input
-                      type="number" min={1} max={info.lotStock}
+                      type="number"
+                      min={1}
+                      max={info.available || undefined}
                       value={line.quantity}
-                      onChange={(e) => updateLine(i, 'quantity', Number(e.target.value))}
-                      className={`w-full h-10 px-3 border rounded-lg text-xs ${line.quantity > info.lotStock ? 'border-red-500 bg-red-50' : 'border-gray-200'}`}
+                      onChange={(e) => updateLine(i, 'quantity', e.target.value === '' ? '' : Number(e.target.value))}
+                      className={`w-full h-10 px-3 border rounded-lg text-xs ${
+                        line.quantity > info.available ? 'border-red-500 bg-red-50' : 'border-gray-200'
+                      }`}
                     />
+                    {product && (
+                      <p className={`mt-1 text-[10px] font-semibold ${line.quantity > info.available ? 'text-red-600' : 'text-gray-400'}`}>
+                        Dispo total : {info.available} ctn · {info.lotCount} lot(s)
+                      </p>
+                    )}
                   </div>
                   <div className="col-span-2 pt-3">
                     <span className="text-xs font-bold text-emerald-700">{formatMoney(info.total)}</span>
@@ -696,6 +1017,13 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
             })}
           </div>
         </div>
+
+        {hasLotOverflow && (
+          <div className="bg-red-50 border border-red-200 text-red-700 text-xs p-3 rounded-xl flex gap-2 items-center">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span>Une ou plusieurs quantités dépassent le stock total disponible du produit. Corrigez-les avant d'enregistrer.</span>
+          </div>
+        )}
 
         <div className="bg-gray-50 rounded-xl p-5 space-y-3 text-xs">
           <div className="flex justify-between"><span>Sous-total HT</span><strong>{formatMoney(subtotalHT)}</strong></div>
@@ -710,7 +1038,9 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
             <>
               <div className="flex justify-between"><span>Déjà payé</span><strong>{formatMoney(form.paid)}</strong></div>
               <div className={`flex justify-between ${rest > 0 ? 'text-orange-600' : 'text-emerald-700'}`}>
-                <span className="font-bold">Reste à payer{isCredit && form.echeance ? ` (avant le ${formatDate(form.echeance)})` : ''}</span>
+                <span className="font-bold">
+                  Reste à payer{isCredit && form.echeance ? ` (avant le ${formatDate(form.echeance)} — ${form.creditDays} j)` : ''}
+                </span>
                 <strong>{formatMoney(rest)}</strong>
               </div>
             </>

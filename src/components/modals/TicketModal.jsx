@@ -5,6 +5,38 @@ import { formatDate } from '../../utils/dates';
 import { useData } from '../../context/DataContext';
 import { isOverdue } from '../../utils/salesStats';
 
+// Code-barres CSS pur (identique à celui d'InvoiceModal)
+const Barcode = ({ value = '', height = 30 }) => {
+  const text = String(value);
+  const bars = [];
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    bars.push(code % 2 === 0 ? 1 : 2);
+    bars.push((code >> 1) % 2 === 0 ? 2 : 1);
+    bars.push((code >> 2) % 2 === 0 ? 1 : 2);
+    bars.push((code >> 3) % 2 === 0 ? 2 : 1);
+  }
+  const pattern = [2, 1, 2, ...bars, 2, 1, 2];
+
+  return (
+    <div className="inline-flex flex-col items-center gap-0.5">
+      <div className="flex items-end bg-white" style={{ height }}>
+        {pattern.map((w, i) => (
+          <div
+            key={i}
+            style={{
+              width: `${w * 1.2}px`,
+              height: '100%',
+              backgroundColor: i % 2 === 0 ? '#000' : '#fff'
+            }}
+          />
+        ))}
+      </div>
+      <span style={{ fontSize: '8px', fontFamily: 'monospace', letterSpacing: '1px' }}>{text}</span>
+    </div>
+  );
+};
+
 export default function TicketModal({ isOpen, onClose, sale }) {
   const { settings, products: catalog } = useData();
   const printRef = useRef(null);
@@ -28,7 +60,6 @@ export default function TicketModal({ isOpen, onClose, sale }) {
         (1 + (Number(p.tva) || 0) / 100),
     0
   );
-  // Remise en % appliquée sur le HT, avant TVA
   const remiseRate = Math.min(Math.max(Number(sale.remiseRate) || 0, 0), 100);
   const remiseAmount = subtotal * remiseRate / 100;
   const totalTTC = totalTTCBrut * (1 - remiseRate / 100);
@@ -43,15 +74,17 @@ export default function TicketModal({ isOpen, onClose, sale }) {
   const late = isOverdue(sale);
 
   let statusLabel = 'PAYÉ';
-  if (isProforma) statusLabel = 'PROFORMA - NON PAYÉ';
+  if (isProforma) statusLabel = 'PROFORMA · NON PAYÉ';
   else if (isCredit && paid <= 0) statusLabel = 'VENTE À CRÉDIT';
   else if (hasRest) statusLabel = 'PAIEMENT PARTIEL';
 
-  // Numéro de lot lisible (le lot enregistré en base est un UUID)
-  const getLotNumber = (p) => {
+  // Numéro de lot lisible + date de péremption
+  const getLotInfo = (p) => {
     const product = catalog?.find(prod => prod.id === p.productId);
     const lot = product?.lots?.find(l => l._db_id === p.lot || l.id === p.lot || l.id === p.lotLabel);
-    return lot ? lot.id : (p.lotLabel || '');
+    return lot
+      ? { number: lot.id, expiry: lot.expiry || '' }
+      : { number: p.lotLabel || '', expiry: '' };
   };
 
   // Impression isolée
@@ -88,6 +121,7 @@ export default function TicketModal({ isOpen, onClose, sale }) {
             .bold { font-weight: bold; }
             .small { font-size: 9.5px; }
             .dashed { border-top: 1px dashed #000; margin: 4px 0; }
+            .solid { border-top: 1px solid #000; margin: 4px 0; }
             .row { display: flex; justify-content: space-between; margin: 1.5px 0; }
             img.logo { width: 18mm; height: 18mm; object-fit: contain; display: block; margin: 0 auto 3px; }
             h1 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.5px; }
@@ -99,6 +133,15 @@ export default function TicketModal({ isOpen, onClose, sale }) {
             .right { text-align: right; }
             .grand { font-size: 13px; font-weight: bold; }
             .footer { margin-top: 6px; font-size: 9px; }
+            .status-box {
+              border: 1.5px solid #000;
+              padding: 2px 4px;
+              margin: 4px 0;
+              font-size: 10.5px;
+              letter-spacing: 0.5px;
+              text-align: center;
+              font-weight: bold;
+            }
           </style>
         </head>
         <body>${content.innerHTML}</body>
@@ -136,7 +179,7 @@ export default function TicketModal({ isOpen, onClose, sale }) {
         </>
       }
     >
-      {/* Aperçu du ticket — le contenu ci-dessous est aussi utilisé pour l'impression */}
+      {/* Aperçu du ticket */}
       <div className="flex justify-center bg-gray-100 p-3 rounded-lg">
         <div
           ref={printRef}
@@ -149,17 +192,11 @@ export default function TicketModal({ isOpen, onClose, sale }) {
               src="/logo.png"
               alt="Logo"
               className="logo"
-              onError={(e) => {
-                e.target.style.display = 'none';
-              }}
+              onError={(e) => { e.target.style.display = 'none'; }}
             />
             <h1 className="bold">{company.name || 'MON ENTREPRISE'}</h1>
-            {company.address && (
-              <div className="small">{company.address}</div>
-            )}
-            {company.phone && (
-              <div className="small">Tél : {company.phone}</div>
-            )}
+            {company.address && <div className="small">{company.address}</div>}
+            {company.phone && <div className="small">Tél : {company.phone}</div>}
             {company.email && <div className="small">{company.email}</div>}
             {company.nif && <div className="small">NIF : {company.nif}</div>}
             {company.stat && <div className="small">STAT : {company.stat}</div>}
@@ -171,35 +208,21 @@ export default function TicketModal({ isOpen, onClose, sale }) {
             {isProforma ? 'TICKET PROFORMA' : 'TICKET DE CAISSE'}
           </div>
 
-          {/* Pastille de statut (styles en ligne : fonctionne à l'écran et à l'impression) */}
-          <div
-            className="center bold"
-            style={{
-              border: '1.5px solid #000',
-              padding: '2px 4px',
-              margin: '4px 0',
-              fontSize: '10.5px',
-              letterSpacing: '0.5px',
-              textAlign: 'center',
-              fontWeight: 'bold'
-            }}
-          >
-            {statusLabel}
+          {/* Badge statut */}
+          <div className="status-box">{statusLabel}</div>
+
+          {/* Code-barres du ticket */}
+          <div className="center" style={{ margin: '6px 0' }}>
+            <Barcode value={sale.number || ''} height={30} />
           </div>
 
-          <div className="small" style={{ marginTop: '4px' }}>
-            <div className="row">
-              <span>N° :</span>
-              <span className="bold">{sale.number || '—'}</span>
-            </div>
-            <div className="row">
-              <span>Date :</span>
-              <span>{formatDate(sale.date)}</span>
-            </div>
-            <div className="row">
-              <span>Client :</span>
-              <span>{sale.client || 'Client comptant'}</span>
-            </div>
+          <div className="dashed" />
+
+          {/* Infos vente */}
+          <div className="small">
+            <div className="row"><span>N° :</span><span className="bold">{sale.number || '—'}</span></div>
+            <div className="row"><span>Date :</span><span>{formatDate(sale.date)}</span></div>
+            <div className="row"><span>Client :</span><span>{sale.client || 'Client comptant'}</span></div>
             <div className="row">
               <span>{isProforma ? 'Établi par :' : 'Caissier :'}</span>
               <span>{sale.userName || 'Inconnu'}</span>
@@ -208,22 +231,20 @@ export default function TicketModal({ isOpen, onClose, sale }) {
 
           <div className="dashed" />
 
-          {/* Articles */}
+          {/* Tableau articles — 4 colonnes compactes */}
           <table>
             <thead>
               <tr>
-                <th style={{ width: '48%' }}>Article</th>
-                <th className="qty">Qté</th>
-                <th className="right">P.U.</th>
-                <th className="right">Total</th>
+                <th style={{ width: '46%' }}>Article</th>
+                <th className="qty" style={{ width: '12%' }}>Qté</th>
+                <th className="right" style={{ width: '20%' }}>P.U.</th>
+                <th className="right" style={{ width: '22%' }}>Total</th>
               </tr>
             </thead>
             <tbody>
               {products.length === 0 ? (
                 <tr>
-                  <td colSpan={4} className="center">
-                    Aucun article
-                  </td>
+                  <td colSpan={4} className="center">Aucun article</td>
                 </tr>
               ) : (
                 products.map((p, i) => {
@@ -231,13 +252,20 @@ export default function TicketModal({ isOpen, onClose, sale }) {
                     (Number(p.quantity) || 0) *
                     (Number(p.price) || 0) *
                     (1 + (Number(p.tva) || 0) / 100);
-                  const lotNumber = getLotNumber(p);
+                  const lot = getLotInfo(p);
                   return (
                     <tr key={i}>
                       <td>
                         {p.name || p.productName || 'Produit'}
-                        {lotNumber && (
-                          <div style={{ fontSize: '8.5px' }}>Lot : {lotNumber}</div>
+                        {lot.number && (
+                          <div style={{ fontSize: '8.5px', color: '#333' }}>
+                            Lot : {lot.number}
+                          </div>
+                        )}
+                        {lot.expiry && (
+                          <div style={{ fontSize: '8.5px', color: '#666' }}>
+                            Exp. : {formatDate(lot.expiry)}
+                          </div>
                         )}
                       </td>
                       <td className="qty">{p.quantity || 0}</td>
@@ -252,7 +280,7 @@ export default function TicketModal({ isOpen, onClose, sale }) {
 
           <div className="dashed" />
 
-          {/* Totaux */}
+          {/* Bloc totaux */}
           <div className="small">
             <div className="row">
               <span>Cartons :</span>
@@ -272,37 +300,43 @@ export default function TicketModal({ isOpen, onClose, sale }) {
               <span>TVA :</span>
               <span>{formatMoney(tvaAmount)}</span>
             </div>
-            <div className="dashed" />
-            <div className="row grand">
-              <span>TOTAL TTC :</span>
-              <span>{formatMoney(totalTTC)}</span>
-            </div>
+          </div>
 
-            {!isProforma && (
+          <div className="solid" />
+
+          <div className="row grand">
+            <span>TOTAL TTC</span>
+            <span>{formatMoney(totalTTC)}</span>
+          </div>
+
+          <div className="solid" />
+
+          {!isProforma && (
+            <div className="small">
               <div className="row">
                 <span>Payé ({sale.payment || 'Espèces'}) :</span>
                 <span>{formatMoney(paid)}</span>
               </div>
-            )}
-            {hasRest && (
-              <div className="row bold">
-                <span>RESTE À PAYER :</span>
-                <span>{formatMoney(rest)}</span>
-              </div>
-            )}
-            {hasRest && sale.echeance && (
-              <div className="row bold">
-                <span>À régler avant le :</span>
-                <span>{formatDate(sale.echeance)}{late ? ' (dépassée)' : ''}</span>
-              </div>
-            )}
-            {!isProforma && rest < -0.5 && (
-              <div className="row">
-                <span>Monnaie rendue :</span>
-                <span>{formatMoney(Math.abs(rest))}</span>
-              </div>
-            )}
-          </div>
+              {hasRest && (
+                <div className="row bold" style={{ color: '#b91c1c' }}>
+                  <span>RESTE À PAYER :</span>
+                  <span>{formatMoney(rest)}</span>
+                </div>
+              )}
+              {hasRest && sale.echeance && (
+                <div className="row bold">
+                  <span>À régler avant :</span>
+                  <span>{formatDate(sale.echeance)}{late ? ' (dépassée)' : ''}</span>
+                </div>
+              )}
+              {rest < -0.5 && (
+                <div className="row">
+                  <span>Monnaie rendue :</span>
+                  <span>{formatMoney(Math.abs(rest))}</span>
+                </div>
+              )}
+            </div>
+          )}
 
           <div className="dashed" />
 
@@ -325,11 +359,9 @@ export default function TicketModal({ isOpen, onClose, sale }) {
                 <div>À bientôt</div>
               </>
             )}
-            <div style={{ marginTop: '3px' }}>***</div>
+            <div style={{ marginTop: '4px' }}>***</div>
             {company.slogan && (
-              <div style={{ marginTop: '2px', fontSize: '9px' }}>
-                {company.slogan}
-              </div>
+              <div style={{ marginTop: '2px', fontSize: '9px' }}>{company.slogan}</div>
             )}
           </div>
         </div>
