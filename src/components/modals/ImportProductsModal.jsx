@@ -8,7 +8,11 @@ import {
   downloadTemplate, sheetRowsToText, FIELD_OPTIONS, TYPES
 } from '../../utils/importProducts';
 import { generateCode } from '../../utils/productCode';
+import { PRICE_TIERS, getPriceForTier } from '../../utils/pricing';
 import { Download, FileUp } from 'lucide-react';
+
+// Titres courts des 4 niveaux de prix
+const TIER_LABELS = { revendeur: 'Revendeur', discount5: '-5 %', discount10: '-10 %', retail: 'Détail' };
 
 export default function ImportProductsModal({ isOpen, onClose }) {
   const { products, addProductsBulk } = useData();
@@ -124,7 +128,7 @@ export default function ImportProductsModal({ isOpen, onClose }) {
   return (
     <Modal
       isOpen={isOpen} onClose={handleClose}
-      title="Importer des produits" label="CATALOGUE" maxWidth="max-w-5xl"
+      title="Importer des produits" label="CATALOGUE" maxWidth="max-w-6xl"
       footer={
         <>
           <button onClick={handleClose} className="px-4 py-2 border border-gray-200 rounded-lg text-xs">Annuler</button>
@@ -142,6 +146,10 @@ export default function ImportProductsModal({ isOpen, onClose }) {
         <div className="bg-emerald-50 border border-emerald-100 rounded-xl p-3 text-xs text-emerald-900 space-y-1">
           <p><strong>1.</strong> Chargez votre fichier Excel (.xlsx) ou CSV, ou collez les cellules copiées depuis Excel. Une ligne par produit.</p>
           <p><strong>2.</strong> Vérifiez le rôle de chaque colonne dans le tableau « Colonnes du fichier » : vous pouvez le changer.</p>
+          <p>
+            <strong>3.</strong> Prix : le <strong>prix de vente</strong> est arrondi au millier (16 500 → 17 000). Les prix <strong>-5 %</strong> et <strong>-10 %</strong> sont calculés sur ce prix arrondi ;
+            si la colonne « Prix remisé » existe dans votre fichier et que le prix de vente est vide, il sert à retrouver le prix de vente.
+          </p>
           <p className="text-emerald-700">Le stock n'est pas importé : il entre par les achats, avec le lot et la date de péremption. Seule la première feuille Excel est lue.</p>
         </div>
 
@@ -247,7 +255,18 @@ export default function ImportProductsModal({ isOpen, onClose }) {
                       <th className="px-3 py-2 text-left">Cond.</th>
                       <th className="px-3 py-2 text-left">Gamme</th>
                       <th className="px-3 py-2 text-right">P. achat</th>
-                      <th className="px-3 py-2 text-right">P. vente</th>
+                      {PRICE_TIERS.map(t => (
+                        <th
+                          key={t.id}
+                          title={t.hint}
+                          className={`px-3 py-2 text-right whitespace-nowrap ${
+                            t.id === 'retail' ? 'bg-emerald-100 text-emerald-800'
+                              : t.id === 'discount5' || t.id === 'discount10' ? 'bg-orange-100 text-orange-800' : ''
+                          }`}
+                        >
+                          {TIER_LABELS[t.id]}
+                        </th>
+                      ))}
                       <th className="px-3 py-2 text-left">Statut</th>
                     </tr>
                   </thead>
@@ -261,7 +280,17 @@ export default function ImportProductsModal({ isOpen, onClose }) {
                         <td className="px-3 py-1.5">{r.data.conditionnement}</td>
                         <td className="px-3 py-1.5">{r.data.category || '—'}</td>
                         <td className="px-3 py-1.5 text-right">{formatMoney(r.data.buyPrice)}</td>
-                        <td className="px-3 py-1.5 text-right">{formatMoney(r.data.price)}</td>
+                        {PRICE_TIERS.map(t => (
+                          <td
+                            key={t.id}
+                            className={`px-3 py-1.5 text-right whitespace-nowrap ${
+                              t.id === 'retail' ? 'font-bold text-emerald-700'
+                                : t.id === 'discount5' || t.id === 'discount10' ? 'text-orange-700' : ''
+                            }`}
+                          >
+                            {formatMoney(getPriceForTier(r.data, t.id))}
+                          </td>
+                        ))}
                         <td className="px-3 py-1.5">
                           <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${badge(r.status)}`}>{label(r.status)}</span>
                           {r.message && <span className="block text-[10px] text-gray-500 mt-0.5">{r.message}</span>}

@@ -22,7 +22,6 @@ export const getSellPrices = (buyPrice, margins) => ({
 });
 
 // Produits "d'un fournisseur" = produits dont le DERNIER achat reçu vient de ce fournisseur.
-// (Un produit acheté chez plusieurs fournisseurs suit la marge du plus récent.)
 export const getProductsOfSupplier = (supplierId, purchases, products) => {
   const lastSupplierByProduct = {};
   [...(purchases || [])]
@@ -34,4 +33,56 @@ export const getProductsOfSupplier = (supplierId, purchases, products) => {
       });
     });
   return (products || []).filter(p => lastSupplierByProduct[p.id] === supplierId);
+};
+
+// ============================================================
+// ARRONDI : 16500 → 17000 (arrondi au millier le plus proche, seuil 500)
+//   - 16300 → 16000
+//   - 16499 → 16000
+//   - 16500 → 17000
+//   - 16501 → 17000
+// ============================================================
+export const roundToNearestThousand = (value) => {
+  const n = Number(value) || 0;
+  if (n <= 0) return 0;
+  return Math.round(n / 1000) * 1000;
+};
+
+// ============================================================
+// 4 NIVEAUX DE PRIX utilisables dans une vente
+// ============================================================
+export const PRICE_TIERS = [
+  { id: 'revendeur',  label: 'Prix revendeur', hint: 'Pharmacie / Clinique / Hôpital / Revendeur' },
+  { id: 'discount5',  label: 'Remisé 5 %',     hint: 'sur le prix de vente' },
+  { id: 'discount10', label: 'Remisé 10 %',    hint: 'sur le prix de vente' },
+  { id: 'retail',     label: 'Prix de vente',  hint: 'détail (arrondi au millier)' }
+];
+
+// Types de clients qui utilisent le prix revendeur par défaut
+export const RESELLER_CLIENT_TYPES = ['revendeur', 'pharmacie', 'clinique', 'hôpital', 'hopital'];
+
+// Retourne le prix unitaire selon le niveau choisi
+//   - baseProduct = objet produit ({ price, priceRevendeur, ... })
+//   - tierId      = 'revendeur' | 'discount5' | 'discount10' | 'retail'
+export const getPriceForTier = (baseProduct, tierId) => {
+  if (!baseProduct) return 0;
+  const retail = roundToNearestThousand(baseProduct.price || 0);
+  switch (tierId) {
+    case 'revendeur':
+      return Number(baseProduct.priceRevendeur || retail) || retail;
+    case 'discount5':
+      return Math.round(retail * 0.95);
+    case 'discount10':
+      return Math.round(retail * 0.90);
+    case 'retail':
+    default:
+      return retail;
+  }
+};
+
+// Niveau par défaut selon le type de client
+export const defaultTierForClient = (clientType) => {
+  const t = String(clientType || '').trim().toLowerCase();
+  if (RESELLER_CLIENT_TYPES.includes(t)) return 'revendeur';
+  return 'retail';
 };

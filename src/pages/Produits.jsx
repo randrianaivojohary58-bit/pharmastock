@@ -13,6 +13,15 @@ import { formatMoney } from '../utils/format';
 import { formatEmplacement } from '../utils/emplacement';
 import { PRODUCT_TYPES } from '../utils/productTypes';
 import { typeColor, getPromoInfo } from '../utils/productDisplay';
+import { PRICE_TIERS, getPriceForTier } from '../utils/pricing';
+
+// Titres courts des 4 niveaux de prix
+const TIER_LABELS = {
+  revendeur: 'Revendeur',
+  discount5: '-5 %',
+  discount10: '-10 %',
+  retail: 'Détail'
+};
 
 export default function Produits() {
   const { products, deleteProduct } = useData();
@@ -104,9 +113,27 @@ export default function Produits() {
                 <th className="px-4 py-3 text-left font-bold text-white">Type</th>
                 <th className="px-4 py-3 text-left font-bold text-white">Cond.</th>
                 <th className="px-4 py-3 text-left font-bold text-white">Prix achat</th>
-                <th className="px-4 py-3 text-left font-bold text-white">Prix vente</th>
-                <th className="px-4 py-3 text-left font-bold text-white">P. Grossiste</th>
-                <th className="px-4 py-3 text-left font-bold text-white">P. Revendeur</th>
+
+                {/* 4 niveaux de prix : Revendeur | -5 % | -10 % | Détail */}
+                {PRICE_TIERS.map(t => {
+                  const isDiscount = t.id === 'discount5' || t.id === 'discount10';
+                  return (
+                    <th
+                      key={t.id}
+                      title={t.hint}
+                      className={`px-4 py-3 text-left font-bold whitespace-nowrap ${
+                        isDiscount
+                          ? 'text-orange-800 bg-orange-100'
+                          : t.id === 'retail'
+                            ? 'text-emerald-800 bg-emerald-100'
+                            : 'text-white'
+                      }`}
+                    >
+                      {TIER_LABELS[t.id] || t.label}
+                    </th>
+                  );
+                })}
+
                 <th
                   className="px-4 py-3 text-left font-bold text-emerald-800 bg-emerald-100"
                   title="Somme des quantités de tous les lots du produit"
@@ -138,24 +165,53 @@ export default function Produits() {
                       </span>
                     </td>
                     <td className="px-4 py-3">{formatMoney(p.buyPrice)}</td>
-                    <td className="px-4 py-3 font-bold text-emerald-700">{formatMoney(p.price)}</td>
-                    <td className="px-4 py-3 text-gray-600">{formatMoney(p.priceGrossiste || p.price)}</td>
-                    <td className="px-4 py-3 text-gray-600">{formatMoney(p.priceRevendeur || p.price)}</td>
+
+                    {/* 4 niveaux de prix : mêmes valeurs que dans la vente */}
+                    {PRICE_TIERS.map(t => {
+                      const isDiscount = t.id === 'discount5' || t.id === 'discount10';
+                      return (
+                        <td
+                          key={t.id}
+                          className={`px-4 py-3 whitespace-nowrap ${
+                            t.id === 'retail'
+                              ? 'font-bold text-emerald-700 bg-emerald-50'
+                              : isDiscount
+                                ? 'text-orange-700 bg-orange-50'
+                                : 'text-gray-700'
+                          }`}
+                        >
+                          {formatMoney(getPriceForTier(p, t.id))}
+                        </td>
+                      );
+                    })}
+
                     <td className="px-4 py-3 bg-emerald-50">
-                      <div className="flex flex-col leading-tight">
-                        <strong className={lotsStock <= 0 ? 'text-red-600' : lotsStock < 5 ? 'text-orange-600' : 'text-emerald-800'}>
-                          {lotsStock} ctn
-                        </strong>
-                        {horsLot !== 0 && (
-                          <span
-                            className={`text-[10px] font-semibold ${horsLot > 0 ? 'text-orange-600' : 'text-red-600'}`}
-                            title={horsLot > 0
-                              ? `Stock produit (${stockProduit}) supérieur à la somme des lots (${lotsStock}) : ${horsLot} ctn non couvertes par un lot`
-                              : `Attention : somme des lots (${lotsStock}) supérieure au stock produit (${stockProduit}) — désynchronisation`}
-                          >
-                            {horsLot > 0 ? `+${horsLot} hors lot` : `${horsLot} désync`}
-                          </span>
-                        )}
+                      <div className="flex flex-col gap-1 leading-tight">
+                        {/* En haut : quantité déjà en lots */}
+                        <div className="flex items-center gap-1">
+                          <span className="text-[10px] text-gray-500">En lots :</span>
+                          <strong className={lotsStock <= 0 ? 'text-red-600' : lotsStock < 5 ? 'text-orange-600' : 'text-emerald-800'}>
+                            {lotsStock} ctn
+                          </strong>
+                        </div>
+                        {/* En bas : reste sans lot (toujours affiché) */}
+                        <div
+                          className={`flex items-center gap-1 pt-1 border-t ${
+                            horsLot > 0 ? 'border-orange-200' : horsLot < 0 ? 'border-red-200' : 'border-emerald-100'
+                          }`}
+                          title={horsLot > 0
+                            ? `Stock produit (${stockProduit}) supérieur à la somme des lots (${lotsStock}) : ${horsLot} ctn non couvertes par un lot`
+                            : horsLot < 0
+                              ? `Attention : somme des lots (${lotsStock}) supérieure au stock produit (${stockProduit}) — désynchronisation`
+                              : 'Tout le stock est couvert par des lots'}
+                        >
+                          <span className="text-[10px] text-gray-500">Sans lot :</span>
+                          <strong className={`text-[11px] ${
+                            horsLot > 0 ? 'text-orange-600' : horsLot < 0 ? 'text-red-600' : 'text-gray-400'
+                          }`}>
+                            {horsLot} ctn{horsLot < 0 ? ' (désync)' : ''}
+                          </strong>
+                        </div>
                       </div>
                     </td>
                     <td className="px-4 py-3 bg-orange-50">

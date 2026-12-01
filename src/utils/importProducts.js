@@ -1,4 +1,4 @@
-import { getSellPrices, DEFAULT_MARGINS } from './pricing';
+import { getSellPrices, DEFAULT_MARGINS, roundToNearestThousand } from './pricing';
 import { PRODUCT_TYPES } from './productTypes';
 
 // Les types viennent de la liste du projet (utils/productTypes.js)
@@ -18,6 +18,8 @@ export const FIELD_OPTIONS = [
   { key: 'price', label: 'Prix de vente' },
   { key: 'priceGrossiste', label: 'Prix grossiste' },
   { key: 'priceRevendeur', label: 'Prix revendeur' },
+  { key: 'discount5', label: 'Prix remisé 5 %' },
+  { key: 'discount10', label: 'Prix remisé 10 %' },
   { key: 'rayon', label: 'Pièce' },
   { key: 'allee', label: 'Équipement' },
   { key: 'etagere', label: 'Niveau' },
@@ -31,6 +33,12 @@ const strip = (s) => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g
 const headerKey = (h) => {
   const k = strip(h);
   if (!k) return null;
+  // Prix remisés : doivent être reconnus avant « prix » pour ne pas être pris pour le prix de vente
+  if (k.includes('remise') || k.includes('discount')) {
+    if (k.includes('10')) return 'discount10';
+    if (k.includes('5')) return 'discount5';
+    return null;
+  }
   if (k.includes('grossiste')) return 'priceGrossiste';
   if (k.includes('revendeur')) return 'priceRevendeur';
   if (k.includes('achat') || k === 'pa' || k.includes('cout')) return 'buyPrice';
@@ -206,6 +214,14 @@ export const normalizeProductRows = (parsed, existingProducts, options = {}) => 
 
     const buyPrice = toNumber(raw.buyPrice);
     let price = toNumber(raw.price);
+    let derivedFromDiscount = false;
+    // Pas de prix de vente : on le déduit d'un prix remisé (-5 % ou -10 %) s'il est présent
+    if (!price) {
+      const d5 = toNumber(raw.discount5);
+      const d10 = toNumber(raw.discount10);
+      if (d5 > 0) { price = d5 / 0.95; derivedFromDiscount = true; }
+      else if (d10 > 0) { price = d10 / 0.90; derivedFromDiscount = true; }
+    }
     let priceGrossiste = toNumber(raw.priceGrossiste);
     let priceRevendeur = toNumber(raw.priceRevendeur);
     let autoPrice = false;
@@ -216,6 +232,13 @@ export const normalizeProductRows = (parsed, existingProducts, options = {}) => 
       if (!priceGrossiste) priceGrossiste = auto.priceGrossiste;
       if (!priceRevendeur) priceRevendeur = auto.priceRevendeur;
     }
+    // Prix de vente (détail) : arrondi au millier le plus proche (16 500 → 17 000)
+    // Les prix remisés -5 % / -10 % sont recalculés à partir de ce prix arrondi (voir getPriceForTier)
+    if (price > 0) {
+      const rounded = roundToNearestThousand(price);
+      if (rounded > 0) price = rounded;
+    }
+
     // A défaut, les prix grossiste / revendeur suivent le prix de vente
     if (price && !priceGrossiste) priceGrossiste = price;
     if (price && !priceRevendeur) priceRevendeur = price;
@@ -231,7 +254,11 @@ export const normalizeProductRows = (parsed, existingProducts, options = {}) => 
     };
 
     let status = 'ok';
-    let message = [typeNote, autoPrice ? 'Prix de vente calculé (marge par défaut)' : ''].filter(Boolean).join(' · ');
+    let message = [
+      typeNote,
+      derivedFromDiscount ? 'Prix de vente déduit du prix remisé' : '',
+      autoPrice ? 'Prix de vente calculé (marge par défaut)' : ''
+    ].filter(Boolean).join(' · ');
 
     if (!name) { status = 'error'; message = 'Nom manquant'; }
     else if (code && existingCodes.has(code)) { status = 'skip'; message = 'Code déjà existant'; }
@@ -250,10 +277,10 @@ export const normalizeProductRows = (parsed, existingProducts, options = {}) => 
 // Modèle téléchargeable (séparateur ";" + BOM : s'ouvre correctement dans Excel en français)
 export const downloadTemplate = () => {
   const lines = [
-    'code;nom;type;conditionnement;gamme;tva;prix_achat;prix_vente;prix_grossiste;prix_revendeur;piece;equipement;niveau;case',
-    ';Paracétamol 500 mg;Comprimé;Boîte;Antalgiques;20;2000;2400;2200;2300;Pièce 2;Étagère murale 02;Niveau 03;Case 01',
-    ';Amoxicilline 1 g;Comprimé;Boîte;Antibiotiques;20;;;;;;;;;',
-    ';Vitamine C injectable;Injectable;Boîte;Vitamines;20;;;;;;;;;'
+    'code;nom;type;conditionnement;gamme;tva;prix_achat;prix_vente;prix_grossiste;prix_revendeur;prix_remise_5;prix_remise_10;piece;equipement;niveau;case',
+    ';Paracétamol 500 mg;Comprimé;Boîte;Antalgiques;20;14000;17000;15000;15000;16150;15300;Pièce 2;Étagère murale 02;Niveau 03;Case 01',
+    ';Amoxicilline 1 g;Comprimé;Boîte;Antibiotiques;20;;;;;;;;;;',
+    ';Vitamine C injectable;Injectable;Boîte;Vitamines;20;;;;;;;;;;'
   ];
   const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);

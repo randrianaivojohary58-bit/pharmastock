@@ -76,6 +76,9 @@ export default function LotModal({ isOpen, onClose, productId, lotId }) {
     return diff > 0 ? diff : 0;
   }, [selectedProduct, lotsStock]);
 
+  // Reste brut (peut être négatif en cas de désynchronisation)
+  const resteBrut = selectedProduct ? (selectedProduct.stock || 0) - lotsStock : 0;
+
   // ⚠️ Quantité maximale autorisée pour ce lot :
   //   - Création : stock produit - lots existants (reste hors lot)
   //   - Édition : stock actuel du lot + reste hors lot
@@ -223,9 +226,7 @@ export default function LotModal({ isOpen, onClose, productId, lotId }) {
             {products.map(p => {
               const pLotsStock = (p.lots || []).reduce((s, l) => s + (l.stock || 0), 0);
               const reste = (p.stock || 0) - pLotsStock;
-              const suffixe = reste > 0
-                ? ` · hors lot : ${reste}`
-                : pLotsStock > 0 ? ' · loté' : ' · aucun lot';
+              const suffixe = ` · hors lot : ${reste}`;
               return (
                 <option
                   key={p.id}
@@ -242,25 +243,49 @@ export default function LotModal({ isOpen, onClose, productId, lotId }) {
           {/* ENCART STOCK DU PRODUIT SÉLECTIONNÉ */}
           {selectedProduct && (
             <div className="mt-2 rounded-lg border border-emerald-100 bg-emerald-50/60 px-3 py-2 text-[11px]">
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-                <span className="text-gray-600">
-                  Stock total produit :{' '}
-                  <strong className="text-emerald-700">{selectedProduct.stock || 0} ctn</strong>
-                </span>
-                <span className="text-gray-600">
-                  Déjà en lots :{' '}
-                  <strong className="text-sky-700">{lotsStock} ctn</strong>
-                </span>
-                {stockSansLot > 0 && (
-                  <span className="text-orange-700 font-semibold">
-                    ⚠ {stockSansLot} ctn sans lot
-                  </span>
-                )}
+              <div className="grid grid-cols-3 gap-2">
+                <div className="bg-white rounded-md border border-gray-100 px-2 py-1.5">
+                  <div className="text-[10px] text-gray-500">Stock total produit</div>
+                  <strong className="text-emerald-700 text-sm">{selectedProduct.stock || 0} ctn</strong>
+                </div>
+                <div className="bg-white rounded-md border border-gray-100 px-2 py-1.5">
+                  <div className="text-[10px] text-gray-500">Déjà en lots</div>
+                  <strong className="text-sky-700 text-sm">{lotsStock} ctn</strong>
+                </div>
+                <div className={`rounded-md border px-2 py-1.5 ${
+                  resteBrut > 0
+                    ? 'bg-orange-50 border-orange-300'
+                    : resteBrut < 0
+                      ? 'bg-red-50 border-red-300'
+                      : 'bg-white border-gray-100'
+                }`}>
+                  <div className="text-[10px] text-gray-500">Reste sans lot</div>
+                  <strong className={`text-sm ${
+                    resteBrut > 0 ? 'text-orange-600' : resteBrut < 0 ? 'text-red-600' : 'text-emerald-700'
+                  }`}>
+                    {resteBrut} ctn
+                  </strong>
+                </div>
               </div>
-              {hasNoActiveLot && (
+
+              {resteBrut > 0 && (
+                <p className="mt-1.5 text-[10px] text-orange-700 font-semibold">
+                  ⚠ {resteBrut} ctn n'ont pas encore de lot : créez le lot pour les couvrir.
+                </p>
+              )}
+              {resteBrut === 0 && (selectedProduct.stock || 0) > 0 && (
+                <p className="mt-1.5 text-[10px] text-emerald-700 font-semibold">
+                  ✓ Tout le stock est couvert par des lots.
+                </p>
+              )}
+              {resteBrut < 0 && (
+                <p className="mt-1.5 text-[10px] text-red-700 font-semibold">
+                  Attention : la somme des lots dépasse le stock produit de {Math.abs(resteBrut)} ctn (désynchronisation).
+                </p>
+              )}
+              {hasNoActiveLot && resteBrut > 0 && (
                 <p className="mt-1 text-[10px] text-amber-700 font-semibold">
-                  Ce produit n'a aucun lot en cours : saisissez le lot ci-dessous pour
-                  couvrir {stockSansLot > 0 ? `${stockSansLot} ctn` : 'le stock'}.
+                  Ce produit n'a aucun lot en cours : saisissez le lot ci-dessous pour couvrir {resteBrut} ctn.
                 </p>
               )}
               {allStockAlreadyLotted && (

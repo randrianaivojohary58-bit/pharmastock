@@ -4,18 +4,26 @@ import { useData } from '../../context/DataContext';
 import { formatMoney } from '../../utils/format';
 import { formatEmplacement } from '../../utils/emplacement';
 import { getPromoInfo } from '../../utils/productDisplay';
+import { getPriceForTier } from '../../utils/pricing';
 
 // Prix disponibles pour l'export
 const PRICE_OPTIONS = [
-  { id: 'price', label: 'Prix vente (détail)', get: (p) => p.price || 0 },
-  { id: 'priceGrossiste', label: 'Prix grossiste', get: (p) => p.priceGrossiste || p.price || 0 },
-  { id: 'priceRevendeur', label: 'Prix revendeur', get: (p) => p.priceRevendeur || p.price || 0 },
-  { id: 'buyPrice', label: 'Prix achat', get: (p) => p.buyPrice || 0 }
+  { id: 'revendeur',      label: 'Prix revendeur',        get: (p) => getPriceForTier(p, 'revendeur') },
+  { id: 'discount5',      label: 'Remisé 5 %',            get: (p) => getPriceForTier(p, 'discount5') },
+  { id: 'discount10',     label: 'Remisé 10 %',           get: (p) => getPriceForTier(p, 'discount10') },
+  { id: 'retail',         label: 'Prix de vente (détail)', get: (p) => getPriceForTier(p, 'retail') },
+  { id: 'priceGrossiste', label: 'Prix grossiste',        get: (p) => p.priceGrossiste || p.price || 0 },
+  { id: 'buyPrice',       label: 'Prix achat',            get: (p) => p.buyPrice || 0 }
 ];
 
 export default function ExportCatalogueModal({ isOpen, onClose }) {
   const { products, settings } = useData();
-  const [priceKey, setPriceKey] = useState('price');
+  // Prix affichés dans le PDF (un ou plusieurs)
+  const [selectedPrices, setSelectedPrices] = useState(['retail']);
+  // Filtre de prix : on choisit quel prix filtrer, puis un minimum et/ou un maximum
+  const [filterKey, setFilterKey] = useState('retail');
+  const [minPrice, setMinPrice] = useState('');
+  const [maxPrice, setMaxPrice] = useState('');
   const [withEmplacement, setWithEmplacement] = useState(false);
   const [withType, setWithType] = useState(false);
   const [withPromo, setWithPromo] = useState(false);
@@ -24,6 +32,14 @@ export default function ExportCatalogueModal({ isOpen, onClose }) {
 
   const company = settings?.company || {};
 
+  const filterOpt = PRICE_OPTIONS.find(o => o.id === filterKey) || PRICE_OPTIONS[0];
+  const minValue = minPrice === '' ? null : Number(minPrice);
+  const maxValue = maxPrice === '' ? null : Number(maxPrice);
+  const hasPriceFilter = minValue !== null || maxValue !== null;
+
+  const togglePrice = (id) =>
+    setSelectedPrices(prev => (prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]));
+
   // Liste filtrée + triée
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -31,6 +47,11 @@ export default function ExportCatalogueModal({ isOpen, onClose }) {
       .filter(p => {
         const matchSearch = !q || p.name.toLowerCase().includes(q) || p.id.toLowerCase().includes(q);
         if (!matchSearch) return false;
+        if (hasPriceFilter) {
+          const value = filterOpt.get(p);
+          if (minValue !== null && value < minValue) return false;
+          if (maxValue !== null && value > maxValue) return false;
+        }
         if (onlyPromo) {
           const promo = getPromoInfo(p);
           if (!promo) return false;
@@ -38,9 +59,10 @@ export default function ExportCatalogueModal({ isOpen, onClose }) {
         return true;
       })
       .sort((a, b) => (a.name || '').localeCompare(b.name || '', 'fr', { sensitivity: 'base', numeric: true }));
-  }, [products, search, onlyPromo]);
+  }, [products, search, onlyPromo, hasPriceFilter, filterOpt, minValue, maxValue]);
 
-  const priceOpt = PRICE_OPTIONS.find(o => o.id === priceKey) || PRICE_OPTIONS[0];
+  // Colonnes de prix choisies, dans l'ordre de PRICE_OPTIONS
+  const priceCols = PRICE_OPTIONS.filter(o => selectedPrices.includes(o.id));
   const showPromoColumn = withPromo || onlyPromo;
 
   // Nombre de produits en promo (pour info dans l'UI)
@@ -67,25 +89,25 @@ export default function ExportCatalogueModal({ isOpen, onClose }) {
           ${withType ? `<td class="type">${escapeHtml(p.type || '')}</td>` : ''}
           ${withEmplacement ? `<td class="loc">${escapeHtml(formatEmplacement(p) || '')}</td>` : ''}
           ${promoCell}
-          <td class="price">${formatMoney(priceOpt.get(p))}</td>
+          ${priceCols.map(o => `<td class="price">${formatMoney(o.get(p))}</td>`).join('')}
         </tr>
       `;
     }).join('');
 
     const totalCols =
-      3 +
+      2 + priceCols.length +
       (withType ? 1 : 0) +
       (withEmplacement ? 1 : 0) +
       (showPromoColumn ? 1 : 0);
 
     const head = `
       <tr>
-        <th style="width:20%">Code</th>
+        <th style="width:18%">Code</th>
         <th>Désignation</th>
         ${withType ? '<th style="width:14%">Type</th>' : ''}
         ${withEmplacement ? '<th style="width:18%">Emplacement</th>' : ''}
         ${showPromoColumn ? '<th style="width:10%" class="center">Promo</th>' : ''}
-        <th style="width:16%" class="right">${escapeHtml(priceOpt.label)}</th>
+        ${priceCols.map(o => `<th class="right">${escapeHtml(o.label)}</th>`).join('')}
       </tr>
     `;
 
@@ -172,7 +194,7 @@ export default function ExportCatalogueModal({ isOpen, onClose }) {
           </header>
 
           <div class="count">
-            ${priceKey !== 'price' ? `Prix affiché : ${escapeHtml(priceOpt.label)}` : ''}
+            ${hasPriceFilter ? `Filtre ${escapeHtml(filterOpt.label)} : ${minValue !== null ? `min ${formatMoney(minValue)}` : ''}${minValue !== null && maxValue !== null ? ' — ' : ''}${maxValue !== null ? `max ${formatMoney(maxValue)}` : ''}` : ''}
             ${search ? ` — Filtre : « ${escapeHtml(search)} »` : ''}
             ${onlyPromo ? ' — Produits en promotion uniquement' : ''}
           </div>
@@ -220,11 +242,15 @@ export default function ExportCatalogueModal({ isOpen, onClose }) {
     <Modal
       isOpen={isOpen} onClose={onClose}
       title="Exporter le catalogue en PDF"
-      label="EXPORT" maxWidth="max-w-2xl"
+      label="EXPORT" maxWidth="max-w-3xl"
       footer={
         <>
           <button onClick={onClose} className="px-4 py-2 border border-gray-200 rounded-lg text-xs">Annuler</button>
-          <button onClick={handleExport} className="px-4 py-2 bg-emerald-600 text-white rounded-lg text-xs font-semibold hover:bg-emerald-700">
+          <button
+            onClick={handleExport}
+            disabled={priceCols.length === 0}
+            className="px-4 py-2 bg-emerald-600 text-white rounded-lg text-xs font-semibold hover:bg-emerald-700 disabled:opacity-40 disabled:cursor-not-allowed"
+          >
             Générer le PDF
           </button>
         </>
@@ -254,16 +280,34 @@ export default function ExportCatalogueModal({ isOpen, onClose }) {
           {/* Colonne gauche */}
           <div className="space-y-3">
             <div>
-              <label className="block font-medium mb-1.5">Prix à afficher *</label>
-              <select
-                value={priceKey}
-                onChange={(e) => setPriceKey(e.target.value)}
-                className="w-full h-10 px-3 border border-gray-200 rounded-lg text-xs"
-              >
-                {PRICE_OPTIONS.map(o => (
-                  <option key={o.id} value={o.id}>{o.label}</option>
-                ))}
-              </select>
+              <label className="block font-medium mb-1.5">Prix à afficher * <span className="font-normal text-gray-400">(un ou plusieurs)</span></label>
+              <div className="grid grid-cols-2 gap-1.5">
+                {PRICE_OPTIONS.map(o => {
+                  const checked = selectedPrices.includes(o.id);
+                  const isDiscount = o.id === 'discount5' || o.id === 'discount10';
+                  return (
+                    <label
+                      key={o.id}
+                      className={`flex items-center gap-2 cursor-pointer border rounded-lg px-2 py-1.5 text-[11px] ${
+                        checked
+                          ? isDiscount ? 'bg-orange-50 border-orange-300 text-orange-800' : 'bg-emerald-50 border-emerald-300 text-emerald-800'
+                          : 'bg-gray-50 border-gray-200 text-gray-600 hover:bg-gray-100'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => togglePrice(o.id)}
+                        className="w-4 h-4 accent-emerald-600"
+                      />
+                      <span className="font-semibold">{o.label}</span>
+                    </label>
+                  );
+                })}
+              </div>
+              {priceCols.length === 0 && (
+                <p className="mt-1 text-[10px] text-red-600 font-semibold">Choisissez au moins un prix.</p>
+              )}
             </div>
 
             <div>
@@ -320,6 +364,49 @@ export default function ExportCatalogueModal({ isOpen, onClose }) {
           </div>
         </div>
 
+        {/* Filtre de prix — pleine largeur */}
+        <div className="rounded-xl border-2 border-emerald-200 bg-emerald-50/50 p-3 space-y-2">
+          <p className="font-bold text-emerald-900 text-xs">Filtrer par prix</p>
+          <div className="grid grid-cols-3 gap-2">
+            <div>
+              <label className="block text-[10px] text-gray-600 mb-1">Prix concerné</label>
+              <select
+                value={filterKey}
+                onChange={(e) => setFilterKey(e.target.value)}
+                className="w-full h-10 px-2 border border-gray-200 rounded-lg text-xs bg-white"
+              >
+                {PRICE_OPTIONS.map(o => <option key={o.id} value={o.id}>{o.label}</option>)}
+              </select>
+            </div>
+            <div>
+              <label className="block text-[10px] text-gray-600 mb-1">Minimum (Ar)</label>
+              <input
+                type="number" min={0} value={minPrice}
+                onChange={(e) => setMinPrice(e.target.value)}
+                placeholder="ex. 10 000"
+                className="w-full h-10 px-3 border border-gray-200 rounded-lg text-xs bg-white"
+              />
+            </div>
+            <div>
+              <label className="block text-[10px] text-gray-600 mb-1">Maximum (Ar)</label>
+              <input
+                type="number" min={0} value={maxPrice}
+                onChange={(e) => setMaxPrice(e.target.value)}
+                placeholder="ex. 20 000"
+                className="w-full h-10 px-3 border border-gray-200 rounded-lg text-xs bg-white"
+              />
+            </div>
+          </div>
+          <div className="flex items-center justify-between text-[10px] text-emerald-800">
+            <span>{hasPriceFilter ? `Seuls les produits dont « ${filterOpt.label} » est dans cette fourchette sont gardés.` : 'Laissez vide pour ne pas filtrer.'}</span>
+            {hasPriceFilter && (
+              <button type="button" onClick={() => { setMinPrice(''); setMaxPrice(''); }} className="font-semibold underline">
+                Effacer le filtre
+              </button>
+            )}
+          </div>
+        </div>
+
         {/* Filtre promo — pleine largeur */}
         <div className="rounded-xl border-2 border-orange-200 bg-orange-50/70 p-3 space-y-1">
           <label className="flex items-center gap-2 cursor-pointer">
@@ -343,7 +430,7 @@ export default function ExportCatalogueModal({ isOpen, onClose }) {
 
         {/* Note finale */}
         <div className="rounded-lg bg-emerald-50 border border-emerald-100 px-3 py-2 text-[11px] text-emerald-800 leading-relaxed">
-          Le PDF ne contient que <strong>Code</strong>, <strong>Nom</strong> et le <strong>prix choisi</strong> (+ options cochées).
+          Le PDF contient <strong>Code</strong>, <strong>Nom</strong> et les <strong>prix cochés</strong> (+ options cochées).
           Dans la boîte d'impression, choisissez <strong>« Enregistrer au format PDF »</strong>.
         </div>
       </div>

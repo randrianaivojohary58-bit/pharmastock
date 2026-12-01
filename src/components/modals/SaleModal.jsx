@@ -7,23 +7,19 @@ import { formatMoney } from '../../utils/format';
 import { formatDate } from '../../utils/dates';
 import { getLotPromo, applyPromo } from '../../utils/promotions';
 import { todayStr, addDaysStr, isOverdue, CREDIT_DAYS } from '../../utils/salesStats';
+import {
+  getPriceForTier, defaultTierForClient, PRICE_TIERS
+} from '../../utils/pricing';
 import { FileText, Receipt, Lock, AlertCircle, Clock, Star, Plus, X } from 'lucide-react';
 
-// Prix selon le type de client, avec la promotion éventuelle du LOT choisi
-const getPriceForClient = (product, clientType, lotId) => {
+// Prix d'une ligne : tier choisi (ou défaut du client) + promo du lot éventuelle
+const getPriceForClient = (product, clientType, lotId, tierId) => {
   if (!product) return 0;
-  return applyPromo(getBasePrice(product, clientType), getLotPromo(product, lotId));
+  const tier = tierId || defaultTierForClient(clientType);
+  return applyPromo(getPriceForTier(product, tier), getLotPromo(product, lotId));
 };
 
-const getBasePrice = (product, clientType) => {
-  if (!product) return 0;
-  const type = (clientType || '').trim().toLowerCase();
-  if (type === 'grossiste') return product.priceGrossiste || product.price;
-  if (['revendeur', 'pharmacie', 'clinique', 'hôpital', 'hopital'].includes(type)) return product.priceRevendeur || product.price;
-  return product.price;
-};
-
-// ===== Helpers "jours restants" pour les lots FEFO =====
+// ===== Helpers jours restants =====
 const daysLeftOf = (expiry) => {
   if (!expiry) return null;
   return Math.ceil((new Date(expiry) - new Date()) / (1000 * 60 * 60 * 24));
@@ -37,7 +33,7 @@ const daysBadgeClass = (d) => {
   return 'bg-emerald-100 text-emerald-700';
 };
 
-// Plan FEFO : répartit une quantité sur les lots d'un produit
+// Plan FEFO
 const computeFefoPlan = (product, selectedLotId, quantity) => {
   if (!product) return { plan: [], missing: quantity, available: 0 };
   const lotsWithStock = (product.lots || [])
@@ -62,6 +58,9 @@ const computeFefoPlan = (product, selectedLotId, quantity) => {
 const CLIENT_TYPES = ['Pharmacie', 'Clinique', 'Hôpital', 'Revendeur', 'Grossiste', 'Particulier'];
 const CREDIT_PRESETS = [15, 30, 45, 60];
 
+// La ligne par défaut porte un tier
+const newLine = () => ({ productId: '', lot: '', quantity: 1, tier: 'retail', price: 0 });
+
 export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCredit = false }) {
   const { products, clients, sales, addSale, updateSale, addClient } = useData();
   const { profile } = useAuth();
@@ -73,7 +72,6 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
 
   const [docType, setDocType] = useState('Facture');
 
-  // Panneau "nouveau client" inline
   const [showNewClient, setShowNewClient] = useState(false);
   const [newClient, setNewClient] = useState({
     name: '', type: 'Revendeur', phone: '', fidele: false,
@@ -94,7 +92,6 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
   const selectedClient = clients.find(c => c.name === selectedClientName);
   const clientType = selectedClient?.type || '';
 
-  // ===== CRÉDIT CLIENT FIDÈLE =====
   const isFidele = !!selectedClient?.fidele;
   const isCredit = form.payment === 'Crédit';
 
@@ -141,11 +138,13 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
           const product = products.find(prod => prod.id === p.productId);
           const lotObj = product?.lots.find(lo => lo._dbId === p.lot || lo.id === p.lot);
           const lotId = lotObj ? lotObj.id : (p.lot || '');
+          const tier = p.tier || defaultTierForClient(sale.clientType);
           return {
             productId: p.productId,
             lot: lotId,
             quantity: p.quantity,
-            price: getPriceForClient(product, sale.clientType, lotId)
+            tier,
+            price: getPriceForClient(product, sale.clientType, lotId, tier)
           };
         })
       });
@@ -158,25 +157,28 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
         remise: 0,
         creditDays: CREDIT_DAYS,
         echeance: '',
-        lines: [{ productId: '', lot: '', quantity: 1, price: 0 }]
+        lines: [newLine()]
       });
     }
     setShowNewClient(false);
     setNewClient({ name: '', type: 'Revendeur', phone: '', fidele: false, creditDays: CREDIT_DAYS });
   }, [sale, isOpen, products, isMagasinier, startAsCredit]);
 
+  // Recalcule les prix quand le client change (tier par défaut + prix)
   useEffect(() => {
     if (!clientType) return;
+    const defaultTier = defaultTierForClient(clientType);
     setForm(prev => {
       let hasChanged = false;
       const newLines = prev.lines.map(line => {
         if (!line.productId) return line;
         const product = products.find(p => p.id === line.productId);
         if (!product) return line;
-        const newPrice = getPriceForClient(product, clientType, line.lot);
-        if (newPrice !== line.price) {
+        const tier = line.tier || defaultTier;
+        const newPrice = getPriceForClient(product, clientType, line.lot, tier);
+        if (newPrice !== line.price || tier !== line.tier) {
           hasChanged = true;
-          return { ...line, price: newPrice };
+          return { ...line, tier, price: newPrice };
         }
         return line;
       });
@@ -184,8 +186,9 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
     });
   }, [clientType, products]);
 
-  const addLine = () => setForm({ ...form, lines: [...form.lines, { productId: '', lot: '', quantity: 1, price: 0 }] });
-  const removeLine = (i) => form.lines.length > 1 && setForm({ ...form, lines: form.lines.filter((_, idx) => idx !== i) });
+  const addLine = () => setForm({ ...form, lines: [...form.lines, newLine()] });
+  const removeLine = (i) => form.lines.length > 1 &&
+    setForm({ ...form, lines: form.lines.filter((_, idx) => idx !== i) });
 
   const updateLine = (i, field, value) => {
     const newLines = [...form.lines];
@@ -195,12 +198,16 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
       const product = products.find(p => p.id === value);
       const lots = product?.lots.filter(l => l.stock > 0).sort((a, b) => new Date(a.expiry) - new Date(b.expiry)) || [];
       newLines[i].lot = lots[0]?.id || '';
-      if (product) newLines[i].price = getPriceForClient(product, clientType, newLines[i].lot);
+      const tier = newLines[i].tier || defaultTierForClient(clientType);
+      newLines[i].tier = tier;
+      if (product) newLines[i].price = getPriceForClient(product, clientType, newLines[i].lot, tier);
     }
 
-    if (field === 'lot') {
+    // Lot OU tier : recalcule le prix
+    if (field === 'lot' || field === 'tier') {
       const product = products.find(p => p.id === newLines[i].productId);
-      if (product) newLines[i].price = getPriceForClient(product, clientType, value);
+      const tier = field === 'tier' ? value : (newLines[i].tier || defaultTierForClient(clientType));
+      if (product) newLines[i].price = getPriceForClient(product, clientType, newLines[i].lot, tier);
     }
 
     if (field === 'quantity') {
@@ -232,7 +239,9 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
         const lots = (match.lots || []).filter(l => l.stock > 0).sort((a, b) => new Date(a.expiry) - new Date(b.expiry));
         newLines[i].productId = match.id;
         newLines[i].lot = lots[0]?.id || '';
-        newLines[i].price = getPriceForClient(match, clientType, newLines[i].lot);
+        const tier = newLines[i].tier || defaultTierForClient(clientType);
+        newLines[i].tier = tier;
+        newLines[i].price = getPriceForClient(match, clientType, newLines[i].lot, tier);
       }
     } else if (newLines[i].productId) {
       newLines[i].productId = '';
@@ -250,7 +259,7 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
       reserved: 0, available: 0, fefoPlan: [], fefoMissing: 0, lotsTotal: 0, lotCount: 0
     };
 
-    const price = line.price || product.price;
+    const price = line.price || 0;
     const total = line.quantity * price;
     const stock = product.stock || 0;
     const remaining = Math.max(stock - line.quantity, 0);
@@ -320,11 +329,10 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
     return addDaysStr(base || form.date, d);
   };
 
-  // 🔑 Reprend le délai de crédit par défaut du client sélectionné
   useEffect(() => {
     if (!selectedClient) return;
-    if (isEdit && sale) return;          // en édition, on garde le délai déjà enregistré
-    if (!selectedClient.fidele) return;  // pas fidèle → pas de crédit
+    if (isEdit && sale) return;
+    if (!selectedClient.fidele) return;
     const days = Number(selectedClient.creditDays) || CREDIT_DAYS;
     setForm(prev => ({
       ...prev,
@@ -371,7 +379,6 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
     });
   };
 
-  // ===== CRÉATION CLIENT INLINE =====
   const handleCreateClient = async () => {
     const name = newClient.name.trim();
     if (!name) { showToast('Attention', 'Le nom du client est requis', 'error'); return; }
@@ -440,8 +447,9 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
         lot: lotObj?._dbId || null,
         lotLabel: l.lot,
         quantity: l.quantity,
-        price: l.price || product?.price || 0,
-        tva: product?.tva || 0
+        price: l.price || 0,
+        tva: product?.tva || 0,
+        tier: l.tier || 'retail'
       };
     });
 
@@ -503,7 +511,7 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
         clientId: sale.clientId,
         products: sale.products.map(p => ({
           productId: p.productId, name: p.name, lot: p.lot,
-          quantity: p.quantity, price: p.price, tva: p.tva
+          quantity: p.quantity, price: p.price, tva: p.tva, tier: p.tier || 'retail'
         })),
         payment: form.payment,
         status: computeStatus(form.paid, totalTTC),
@@ -535,11 +543,17 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
     }
   };
 
+  // Retourne le label d'un tier (pour l'affichage du récap)
+  const tierLabel = (id) => {
+    const t = PRICE_TIERS.find(x => x.id === id);
+    return t ? t.label : 'Prix de vente';
+  };
+
   return (
     <Modal
       isOpen={isOpen} onClose={onClose}
       title={isCaisseMode ? 'Encaissement' : (isEdit ? 'Modifier la vente' : 'Nouvelle proforma')}
-      label="VENTE" maxWidth="max-w-4xl"
+      label="VENTE" maxWidth="max-w-7xl"
       footer={
         <>
           <button onClick={onClose} className="px-4 py-2 border border-gray-200 rounded-lg text-xs">Annuler</button>
@@ -871,15 +885,22 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
                   <div key={i} className="flex justify-between items-center p-3 bg-gray-50 rounded-lg border border-gray-100">
                     <div>
                       <strong className="block text-xs text-gray-800">{product?.name || 'Produit inconnu'}</strong>
-                      <span className="text-[10px] text-gray-500">Lot: {line.lot || '—'} — Qté: {line.quantity}</span>
+                      <span className="text-[10px] text-gray-500">
+                        Lot: {line.lot || '—'} — Qté: {line.quantity} — {tierLabel(line.tier)}
+                      </span>
                     </div>
                     <strong className="text-sm text-emerald-700">{formatMoney(info.total)}</strong>
                   </div>
                 );
               }
 
+              // Prix de référence pour afficher l'économie éventuelle
+              const retailPrice = product ? getPriceForTier(product, 'retail') : 0;
+              const currentTierLabel = tierLabel(line.tier);
+
               return (
-                <div key={i} className="grid grid-cols-12 gap-3 items-start">
+                <div key={i} className="grid grid-cols-12 gap-4 items-start">
+                  {/* Produit */}
                   <div className="col-span-4 relative">
                     <input
                       list={`sale-products-${i}`}
@@ -913,6 +934,7 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
                     )}
                   </div>
 
+                  {/* Lot FEFO */}
                   <div className="col-span-3">
                     {product && !info.hasLots ? (
                       <div className="w-full h-10 px-3 border border-red-200 bg-red-50 rounded-lg text-[10px] text-red-600 font-bold flex items-center gap-1">
@@ -981,16 +1003,9 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
                         ⚠ Il manque {info.fefoMissing} ctn : stock total {info.lotsTotal} ctn.
                       </div>
                     )}
-
-                    {product && getLotPromo(product, line.lot) > 0 && (
-                      <div className="mt-1.5 px-2 py-1 bg-orange-50 border border-orange-200 rounded text-[10px] text-orange-700 font-semibold">
-                        Promo lot -{getLotPromo(product, line.lot)}% :{' '}
-                        <span className="line-through text-gray-400 font-normal">{formatMoney(getBasePrice(product, clientType))}</span>
-                        {' '}→ {formatMoney(line.price)}
-                      </div>
-                    )}
                   </div>
 
+                  {/* Quantité */}
                   <div className="col-span-2">
                     <input
                       type="number"
@@ -1008,9 +1023,35 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
                       </p>
                     )}
                   </div>
-                  <div className="col-span-2 pt-3">
+
+                  {/* Type de prix + prix unitaire + total */}
+                  <div className="col-span-2">
+                    <select
+                      value={line.tier || 'retail'}
+                      onChange={(e) => updateLine(i, 'tier', e.target.value)}
+                      className="w-full h-10 px-2 border border-gray-200 rounded-lg text-[11px] font-semibold"
+                      disabled={!product}
+                      title="Type de prix appliqué à cette ligne"
+                    >
+                      {PRICE_TIERS.map(t => (
+                        <option key={t.id} value={t.id}>{t.label}</option>
+                      ))}
+                    </select>
+                    {product && (
+                      <p className={`mt-1 text-[10px] font-semibold ${
+                        line.tier && line.tier !== 'retail' ? 'text-orange-600' : 'text-gray-400'
+                      }`}>
+                        P.U. : {formatMoney(line.price)} {retailPrice > 0 && line.tier !== 'retail' && (
+                          <span className="line-through text-gray-400 font-normal ml-1">{formatMoney(retailPrice)}</span>
+                        )}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="col-span-1 pt-3">
                     <span className="text-xs font-bold text-emerald-700">{formatMoney(info.total)}</span>
                   </div>
+
                   <button onClick={() => removeLine(i)} className="col-span-1 h-10 bg-red-50 text-red-600 rounded-lg text-xs hover:bg-red-100">×</button>
                 </div>
               );

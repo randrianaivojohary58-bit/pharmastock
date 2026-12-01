@@ -256,6 +256,24 @@ export function DataProvider({ children }) {
     if (data) setSales(data.map(mapSaleRow));
   };
 
+  // Ajuste le stock du produit d'une quantité (+/-) sans le recalculer depuis les lots :
+  // le reste "sans lot" du produit reste donc intact.
+  const adjustProductStock = async (productId, delta) => {
+    if (!delta) return;
+    const { data: prod, error } = await supabase
+      .from('produits')
+      .select('stock')
+      .eq('id', productId)
+      .maybeSingle();
+    if (error) throw error;
+    const next = Math.max(0, (prod?.stock || 0) + delta);
+    const { error: updErr } = await supabase
+      .from('produits')
+      .update({ stock: next })
+      .eq('id', productId);
+    if (updErr) throw updErr;
+  };
+
   /**
    * Déduit le stock des lots pour une liste de lignes de vente.
    * Utilise FEFO (First Expired First Out) en commençant par le lot choisi.
@@ -294,16 +312,8 @@ export function DataProvider({ children }) {
         remainingQty -= deduct;
       }
 
-      const { data: lotsAfter } = await supabase
-        .from('lots')
-        .select('quantite')
-        .eq('produit_id', ligne.produit_id);
-      const totalStock = (lotsAfter || []).reduce((s, l) => s + (l.quantite || 0), 0);
-
-      await supabase
-        .from('produits')
-        .update({ stock: totalStock })
-        .eq('id', ligne.produit_id);
+      // Le stock du produit baisse seulement de la quantité prélevée sur les lots
+      await adjustProductStock(ligne.produit_id, -(ligne.quantite - remainingQty));
     }
   };
 
@@ -312,6 +322,7 @@ export function DataProvider({ children }) {
    */
   const restoreStockForLines = async (lignes) => {
     for (const ligne of lignes) {
+      let restored = 0;
       if (ligne.lot_id) {
         const { data: lot } = await supabase
           .from('lots')
@@ -323,6 +334,7 @@ export function DataProvider({ children }) {
             .from('lots')
             .update({ quantite: (lot.quantite || 0) + ligne.quantite })
             .eq('id', lot.id);
+          restored = ligne.quantite;
         }
       } else {
         const { data: lots } = await supabase
@@ -335,19 +347,12 @@ export function DataProvider({ children }) {
             .from('lots')
             .update({ quantite: (lots[0].quantite || 0) + ligne.quantite })
             .eq('id', lots[0].id);
+          restored = ligne.quantite;
         }
       }
 
-      const { data: lotsAfter } = await supabase
-        .from('lots')
-        .select('quantite')
-        .eq('produit_id', ligne.produit_id);
-      const totalStock = (lotsAfter || []).reduce((s, l) => s + (l.quantite || 0), 0);
-
-      await supabase
-        .from('produits')
-        .update({ stock: totalStock })
-        .eq('id', ligne.produit_id);
+      // Le stock du produit remonte seulement de la quantité remise dans un lot
+      await adjustProductStock(ligne.produit_id, restored);
     }
   };
 
@@ -839,9 +844,7 @@ export function DataProvider({ children }) {
       .single();
     if (error) throw error;
     if (newDb) {
-      const current = products.find(p => p.id === data.productId);
-      const newTotal = (current?.lots || []).reduce((s, l) => s + (l.stock || 0), 0) + (newDb.quantite || 0);
-      await syncProductStock(data.productId, newTotal);
+      // Le stock du produit ne change pas : un lot répartit seulement une partie du stock existant.
 
       setProducts(prev => prev.map(p => {
         if (p.id === data.productId) {
@@ -855,7 +858,7 @@ export function DataProvider({ children }) {
               _db_id: newDb.id
             }
           ];
-          return { ...p, lots: newLots, stock: newLots.reduce((s, l) => s + l.stock, 0) };
+          return { ...p, lots: newLots };
         }
         return p;
       }));
@@ -878,10 +881,7 @@ export function DataProvider({ children }) {
       .eq('id', lot._db_id);
     if (error) throw error;
     {
-      const newTotal = product.lots.reduce(
-        (sum, l) => sum + (l.id === lotId ? (data.quantity || 0) : (l.stock || 0)), 0
-      );
-      await syncProductStock(productId, newTotal);
+      // Le stock du produit ne change pas : seule la répartition entre lots change.
 
       setProducts(prev => prev.map(p => {
         if (p.id === productId) {
@@ -890,7 +890,7 @@ export function DataProvider({ children }) {
               ? { ...l, id: data.lotNumber, stock: data.quantity, expiry: data.expiry, promoRate: Number(data.promoRate) || 0 }
               : l
           );
-          return { ...p, lots: newLots, stock: newLots.reduce((s, l) => s + l.stock, 0) };
+          return { ...p, lots: newLots };
         }
         return p;
       }));
@@ -904,14 +904,11 @@ export function DataProvider({ children }) {
     if (!lot || !lot._db_id) throw new Error('Lot introuvable');
     const { error } = await supabase.from('lots').delete().eq('id', lot._db_id);
     if (error) throw error;
-    await syncProductStock(
-      productId,
-      product.lots.filter(l => l.id !== lotId).reduce((sum, l) => sum + (l.stock || 0), 0)
-    );
+    // Le stock du produit ne change pas : la quantité du lot supprimé redevient « sans lot ».
     setProducts(prev => prev.map(p => {
       if (p.id === productId) {
         const newLots = p.lots.filter(l => l.id !== lotId);
-        return { ...p, lots: newLots, stock: newLots.reduce((s, l) => s + l.stock, 0) };
+        return { ...p, lots: newLots };
       }
       return p;
     }));
