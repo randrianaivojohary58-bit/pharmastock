@@ -6,12 +6,13 @@ import { AlertCircle } from 'lucide-react';
 import { PRODUCT_TYPES } from '../../utils/productTypes';
 import { LOCATION_LEVELS, formatEmplacement } from '../../utils/emplacement';
 import { generateCode } from '../../utils/productCode';
+import { roundToNearestThousand } from '../../utils/pricing';
 
 const CONDS = ['Chassie (carton)', 'Boîte', 'Flacon', 'Tube', 'Sachet', 'Ampoule', 'Pot', 'Blister', 'Étui'];
 
 const EMPTY_FORM = {
   code: '', name: '', type: PRODUCT_TYPES[0], conditionnement: 'Boîte',
-  category: '', tva: 20, buyPrice: 0, price: 0, priceGrossiste: 0, priceRevendeur: 0,
+  category: '', tva: 20, buyPrice: 0, price: 0, priceGrossiste: 0, priceRevendeur: 0, priceDiscount5: 0, priceDiscount10: 0,
   rayon: '', allee: '', etagere: '', casier: ''
 };
 
@@ -23,6 +24,8 @@ export default function ProductModal({ isOpen, onClose, product }) {
   const [form, setForm] = useState(EMPTY_FORM);
   // Tant que le code n'est pas saisi à la main, il suit le nom automatiquement
   const [codeTouched, setCodeTouched] = useState(false);
+  // Évite d'enregistrer deux fois le même produit (double clic)
+  const [saving, setSaving] = useState(false);
 
   // Vérifier si le code saisi correspond à un produit existant
   const isExistingProduct = !isEdit && products.some(p => p.id === form.code);
@@ -37,6 +40,8 @@ export default function ProductModal({ isOpen, onClose, product }) {
         buyPrice: product.buyPrice, price: product.price,
         priceGrossiste: product.priceGrossiste || product.price || 0,
         priceRevendeur: product.priceRevendeur || product.price || 0,
+        priceDiscount5: product.priceDiscount5 || 0,
+        priceDiscount10: product.priceDiscount10 || 0,
         rayon: product.rayon || '', allee: product.allee || '',
         etagere: product.etagere || '', casier: product.casier || ''
       });
@@ -65,6 +70,7 @@ export default function ProductModal({ isOpen, onClose, product }) {
   };
 
   const handleSave = async () => {
+    if (saving) return;
     if (!form.code.trim() || !form.name.trim()) {
       showToast('Attention', 'Code et nom requis', 'error');
       return;
@@ -76,6 +82,7 @@ export default function ProductModal({ isOpen, onClose, product }) {
       return;
     }
 
+    setSaving(true);
     try {
       if (isEdit) {
         await updateProduct(product.id, form);
@@ -88,6 +95,8 @@ export default function ProductModal({ isOpen, onClose, product }) {
       onClose();
     } catch (err) {
       showToast('Erreur', err.message, 'error');
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -98,7 +107,9 @@ export default function ProductModal({ isOpen, onClose, product }) {
       footer={
         <>
           <button onClick={onClose} className="px-4 py-2 border border-gray-200 rounded-lg text-xs">Annuler</button>
-          <button onClick={handleSave} className="px-4 py-2 bg-emerald-600 text-white rounded-lg text-xs hover:bg-emerald-700">Enregistrer</button>
+          <button onClick={handleSave} disabled={saving} className="px-4 py-2 bg-emerald-600 text-white rounded-lg text-xs hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed">
+            {saving ? 'Enregistrement...' : 'Enregistrer'}
+          </button>
         </>
       }
     >
@@ -190,6 +201,25 @@ export default function ProductModal({ isOpen, onClose, product }) {
           <label className="block text-xs font-medium mb-1.5">Prix Revendeur</label>
           <input type="number" value={form.priceRevendeur} onChange={(e) => setForm({ ...form, priceRevendeur: Number(e.target.value) })}
             className="w-full h-10 px-3 border border-gray-200 rounded-lg text-xs" />
+        </div>
+
+        <div>
+          <label className="block text-xs font-medium mb-1.5">
+            Prix -5 % <span className="font-normal text-gray-400">(vide ou 0 = calculé)</span>
+          </label>
+          <input type="number" value={form.priceDiscount5 || ''}
+            placeholder={`Calculé : ${Math.round(roundToNearestThousand(form.price) * 0.95)}`}
+            onChange={(e) => setForm({ ...form, priceDiscount5: e.target.value === '' ? 0 : Number(e.target.value) })}
+            className="w-full h-10 px-3 border border-orange-200 bg-orange-50 rounded-lg text-xs" />
+        </div>
+        <div>
+          <label className="block text-xs font-medium mb-1.5">
+            Prix -10 % <span className="font-normal text-gray-400">(vide ou 0 = calculé)</span>
+          </label>
+          <input type="number" value={form.priceDiscount10 || ''}
+            placeholder={`Calculé : ${Math.round(roundToNearestThousand(form.price) * 0.90)}`}
+            onChange={(e) => setForm({ ...form, priceDiscount10: e.target.value === '' ? 0 : Number(e.target.value) })}
+            className="w-full h-10 px-3 border border-orange-200 bg-orange-50 rounded-lg text-xs" />
         </div>
 
         {/* EMPLACEMENT : Pièce > Équipement > Niveau > Case */}

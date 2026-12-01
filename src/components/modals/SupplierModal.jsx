@@ -11,7 +11,9 @@ const EMPTY = {
   name: '', type: '', phone: '', country: '', email: '', nif: '', stat: '',
   margin: DEFAULT_MARGINS.margin,
   marginRevendeur: DEFAULT_MARGINS.marginRevendeur,
-  marginGrossiste: DEFAULT_MARGINS.marginGrossiste
+  marginGrossiste: DEFAULT_MARGINS.marginGrossiste,
+  marginDiscount5: DEFAULT_MARGINS.marginDiscount5,
+  marginDiscount10: DEFAULT_MARGINS.marginDiscount10
 };
 
 export default function SupplierModal({ isOpen, onClose, supplier }) {
@@ -29,7 +31,9 @@ export default function SupplierModal({ isOpen, onClose, supplier }) {
   const marginsChanged = isEdit && (
     Number(form.margin) !== Number(supplier.margin ?? DEFAULT_MARGINS.margin) ||
     Number(form.marginRevendeur) !== Number(supplier.marginRevendeur ?? DEFAULT_MARGINS.marginRevendeur) ||
-    Number(form.marginGrossiste) !== Number(supplier.marginGrossiste ?? DEFAULT_MARGINS.marginGrossiste)
+    Number(form.marginGrossiste) !== Number(supplier.marginGrossiste ?? DEFAULT_MARGINS.marginGrossiste) ||
+    Number(form.marginDiscount5) !== Number(supplier.marginDiscount5 ?? DEFAULT_MARGINS.marginDiscount5) ||
+    Number(form.marginDiscount10) !== Number(supplier.marginDiscount10 ?? DEFAULT_MARGINS.marginDiscount10)
   );
 
   // Types proposés : ceux par défaut + ceux déjà utilisés par vos fournisseurs
@@ -47,7 +51,9 @@ export default function SupplierModal({ isOpen, onClose, supplier }) {
         stat: supplier.stat || '',
         margin: supplier.margin ?? DEFAULT_MARGINS.margin,
         marginRevendeur: supplier.marginRevendeur ?? DEFAULT_MARGINS.marginRevendeur,
-        marginGrossiste: supplier.marginGrossiste ?? DEFAULT_MARGINS.marginGrossiste
+        marginGrossiste: supplier.marginGrossiste ?? DEFAULT_MARGINS.marginGrossiste,
+        marginDiscount5: supplier.marginDiscount5 ?? DEFAULT_MARGINS.marginDiscount5,
+        marginDiscount10: supplier.marginDiscount10 ?? DEFAULT_MARGINS.marginDiscount10
       });
     } else {
       setForm(EMPTY);
@@ -63,7 +69,7 @@ export default function SupplierModal({ isOpen, onClose, supplier }) {
       showToast('Attention', 'Le nom du fournisseur est requis', 'error');
       return;
     }
-    const margins = [form.margin, form.marginRevendeur, form.marginGrossiste].map(Number);
+    const margins = [form.margin, form.marginRevendeur, form.marginGrossiste, form.marginDiscount5, form.marginDiscount10].map(Number);
     if (margins.some(m => Number.isNaN(m) || m < 0)) {
       showToast('Attention', 'Les marges doivent être des nombres positifs', 'error');
       return;
@@ -74,7 +80,9 @@ export default function SupplierModal({ isOpen, onClose, supplier }) {
       name: form.name.trim(),
       margin: Number(form.margin) || 0,
       marginRevendeur: Number(form.marginRevendeur) || 0,
-      marginGrossiste: Number(form.marginGrossiste) || 0
+      marginGrossiste: Number(form.marginGrossiste) || 0,
+      marginDiscount5: Number(form.marginDiscount5) || 0,
+      marginDiscount10: Number(form.marginDiscount10) || 0
     };
 
     try {
@@ -154,7 +162,7 @@ export default function SupplierModal({ isOpen, onClose, supplier }) {
         <div className="p-4 bg-emerald-50 rounded-xl border border-emerald-100">
           <h4 className="text-xs font-bold text-emerald-800 mb-1">Marge de prix</h4>
           <p className="text-[11px] text-emerald-700 mb-3">
-            Prix de vente = prix d'achat chez ce fournisseur + la marge. Il se calcule automatiquement dans les achats.
+            Prix de vente = prix d'achat chez ce fournisseur + la marge. Chaque prix (détail, revendeur, grossiste, -5 %, -10 %) a sa propre marge et se calcule automatiquement dans les achats.
           </p>
 
           <div className="grid grid-cols-3 gap-3">
@@ -172,11 +180,24 @@ export default function SupplierModal({ isOpen, onClose, supplier }) {
             </div>
           </div>
 
+          <div className="grid grid-cols-3 gap-3 mt-3">
+            <div>
+              <label className="block text-xs font-medium mb-1.5">Prix -5 % : marge (%)</label>
+              <input type="number" min={0} step="0.5" value={form.marginDiscount5} onChange={setMargin('marginDiscount5')} className={`${inputCls} border-orange-200 bg-orange-50 text-orange-700 font-bold`} />
+            </div>
+            <div>
+              <label className="block text-xs font-medium mb-1.5">Prix -10 % : marge (%)</label>
+              <input type="number" min={0} step="0.5" value={form.marginDiscount10} onChange={setMargin('marginDiscount10')} className={`${inputCls} border-orange-200 bg-orange-50 text-orange-700 font-bold`} />
+            </div>
+          </div>
+
           <div className="mt-3 text-[11px] text-emerald-900 bg-white border border-emerald-100 rounded-lg p-2.5">
             <strong>Exemple</strong> : produit acheté {formatMoney(EXAMPLE)} →
             vente détail <strong>{formatMoney(priceFromMargin(EXAMPLE, form.margin))}</strong>,
             revendeur <strong>{formatMoney(priceFromMargin(EXAMPLE, form.marginRevendeur))}</strong>,
-            grossiste <strong>{formatMoney(priceFromMargin(EXAMPLE, form.marginGrossiste))}</strong>
+            grossiste <strong>{formatMoney(priceFromMargin(EXAMPLE, form.marginGrossiste))}</strong>,
+            prix -5 % <strong>{formatMoney(priceFromMargin(EXAMPLE, form.marginDiscount5))}</strong>,
+            prix -10 % <strong>{formatMoney(priceFromMargin(EXAMPLE, form.marginDiscount10))}</strong>
           </div>
 
           {marginsChanged && (

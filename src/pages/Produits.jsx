@@ -113,6 +113,7 @@ export default function Produits() {
                 <th className="px-4 py-3 text-left font-bold text-white">Type</th>
                 <th className="px-4 py-3 text-left font-bold text-white">Cond.</th>
                 <th className="px-4 py-3 text-left font-bold text-white">Prix achat</th>
+                <th className="px-4 py-3 text-left font-bold text-white">TVA</th>
 
                 {/* 4 niveaux de prix : Revendeur | -5 % | -10 % | Détail */}
                 {PRICE_TIERS.map(t => {
@@ -165,6 +166,11 @@ export default function Produits() {
                       </span>
                     </td>
                     <td className="px-4 py-3">{formatMoney(p.buyPrice)}</td>
+                    <td className="px-4 py-3">
+                      <span className="px-2 py-1 bg-sky-50 text-sky-700 rounded-full text-[10px] font-bold border border-sky-100 whitespace-nowrap">
+                        {Number(p.tva ?? 0)} %
+                      </span>
+                    </td>
 
                     {/* 4 niveaux de prix : mêmes valeurs que dans la vente */}
                     {PRICE_TIERS.map(t => {

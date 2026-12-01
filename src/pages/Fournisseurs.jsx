@@ -81,6 +81,9 @@ export default function Fournisseurs() {
               <p className="mt-3 pt-3 border-t border-gray-100 text-[11px] text-gray-500">
                 Revendeur {m.marginRevendeur} % · Grossiste {m.marginGrossiste} %
               </p>
+              <p className="mt-1 text-[11px] text-orange-600 font-semibold">
+                Prix -5 % : marge {m.marginDiscount5} % · Prix -10 % : marge {m.marginDiscount10} %
+              </p>
             </div>
           );
         })}

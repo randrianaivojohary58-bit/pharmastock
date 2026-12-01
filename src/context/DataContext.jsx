@@ -5,6 +5,25 @@ import { getSupplierMargins, getSellPrices, getProductsOfSupplier } from '../uti
 
 const DataContext = createContext({});
 
+// Supabase renvoie au maximum 1000 lignes par requête : on charge le catalogue par pages
+// pour que la liste des produits soit toujours complète (sinon les codes déjà existants
+// au-delà de 1000 produits ne sont pas vus et provoquent une erreur de doublon).
+const fetchAllProducts = async () => {
+  const pageSize = 1000;
+  const all = [];
+  for (let from = 0; ; from += pageSize) {
+    const { data, error } = await supabase
+      .from('produits')
+      .select('*, lots(*), emplacement:emplacements(*)')
+      .order('id', { ascending: true })
+      .range(from, from + pageSize - 1);
+    if (error) { console.error('Erreur chargement produits:', error); return null; }
+    all.push(...(data || []));
+    if (!data || data.length < pageSize) break;
+  }
+  return all;
+};
+
 // ==========================================
 // HELPERS DE MAPPING
 // ==========================================
@@ -14,6 +33,8 @@ const mapProductRow = (p) => ({
   price: p.prix_vente,
   priceGrossiste: p.prix_grossiste || p.prix_vente,
   priceRevendeur: p.prix_revendeur || p.prix_vente,
+  priceDiscount5: Number(p.prix_remise_5) || 0,     // prix -5 % enregistré (0 = calculé)
+  priceDiscount10: Number(p.prix_remise_10) || 0,   // prix -10 % enregistré (0 = calculé)
   name: p.nom,
   rayon: p.emplacement?.rayon || '',
   allee: p.emplacement?.allee || '',
@@ -122,8 +143,7 @@ export function DataProvider({ children }) {
         const { data: locData } = await supabase.from('emplacements').select('*');
         if (locData) setLocations(locData);
 
-        const { data: prodData } = await supabase
-          .from('produits').select('*, lots(*), emplacement:emplacements(*)');
+        const prodData = await fetchAllProducts();
         if (prodData) setProducts(prodData.map(mapProductRow));
 
         const { data: clientData } = await supabase.from('clients').select('*');
@@ -139,7 +159,9 @@ export function DataProvider({ children }) {
             country: s.pays,
             margin: s.marge ?? 20,
             marginRevendeur: s.marge_revendeur ?? 15,
-            marginGrossiste: s.marge_grossiste ?? 10
+            marginGrossiste: s.marge_grossiste ?? 10,
+            marginDiscount5: s.marge_remise_5 ?? 14,
+            marginDiscount10: s.marge_remise_10 ?? 8
           })));
         }
 
@@ -243,8 +265,7 @@ export function DataProvider({ children }) {
   // HELPERS INTERNES
   // ==========================================
   const reloadProducts = async () => {
-    const { data } = await supabase
-      .from('produits').select('*, lots(*), emplacement:emplacements(*)');
+    const data = await fetchAllProducts();
     if (data) setProducts(data.map(mapProductRow));
   };
 
@@ -463,6 +484,17 @@ export function DataProvider({ children }) {
 
         return updatedProduct;
       } else {
+        // Vérification directement en base : la liste locale peut être incomplète ou en retard
+        const { data: dup } = await supabase
+          .from('produits')
+          .select('id')
+          .eq('id', data.code)
+          .maybeSingle();
+        if (dup) {
+          await reloadProducts();
+          throw new Error('Ce code existe déjà dans le catalogue. Choisissez un autre code.');
+        }
+
         const emplacementId = await getOrCreateLocation(data.rayon, data.allee, data.etagere, data.casier);
 
         const { data: newDb, error } = await supabase
@@ -478,6 +510,8 @@ export function DataProvider({ children }) {
             prix_vente: data.price,
             prix_grossiste: data.priceGrossiste,
             prix_revendeur: data.priceRevendeur,
+            prix_remise_5: Number(data.priceDiscount5) > 0 ? Number(data.priceDiscount5) : null,
+            prix_remise_10: Number(data.priceDiscount10) > 0 ? Number(data.priceDiscount10) : null,
             stock: data.stock,
             emplacement_id: emplacementId
           }])
@@ -516,6 +550,9 @@ export function DataProvider({ children }) {
       }
     } catch (error) {
       console.error('Erreur addProduct:', error);
+      if (error?.code === '23505') {
+        throw new Error('Ce code existe déjà dans le catalogue. Choisissez un autre code.');
+      }
       throw error;
     }
   };
@@ -552,6 +589,8 @@ export function DataProvider({ children }) {
         prix_vente: r.price,
         prix_grossiste: r.priceGrossiste,
         prix_revendeur: r.priceRevendeur,
+        prix_remise_5: Number(r.priceDiscount5) > 0 ? Number(r.priceDiscount5) : null,
+        prix_remise_10: Number(r.priceDiscount10) > 0 ? Number(r.priceDiscount10) : null,
         stock: 0,
         emplacement_id: locCache[locKey]
       });
@@ -589,6 +628,8 @@ export function DataProvider({ children }) {
           prix_vente: data.price,
           prix_grossiste: data.priceGrossiste,
           prix_revendeur: data.priceRevendeur,
+          prix_remise_5: Number(data.priceDiscount5) > 0 ? Number(data.priceDiscount5) : null,
+          prix_remise_10: Number(data.priceDiscount10) > 0 ? Number(data.priceDiscount10) : null,
           emplacement_id: emplacementId
         })
         .eq('id', id);
@@ -604,17 +645,27 @@ export function DataProvider({ children }) {
   };
 
   const updateProductPrices = async (id, prices) => {
-    const { error } = await supabase
-      .from('produits')
-      .update({
-        prix_achat: prices.buyPrice,
-        prix_vente: prices.price,
-        prix_grossiste: prices.priceGrossiste,
-        prix_revendeur: prices.priceRevendeur
-      })
-      .eq('id', id);
+    // Si le prix de vente change (ex. nouvel achat), les prix remisés enregistrés ne sont plus valables :
+    // on les efface pour qu'ils soient recalculés, sauf si de nouvelles valeurs sont fournies.
+    const current = products.find(p => p.id === id);
+    const priceChanged = current && Number(current.price) !== Number(prices.price);
+    const d5 = prices.priceDiscount5 !== undefined ? Number(prices.priceDiscount5) || 0 : (priceChanged ? 0 : undefined);
+    const d10 = prices.priceDiscount10 !== undefined ? Number(prices.priceDiscount10) || 0 : (priceChanged ? 0 : undefined);
+
+    const patch = {
+      prix_achat: prices.buyPrice,
+      prix_vente: prices.price,
+      prix_grossiste: prices.priceGrossiste,
+      prix_revendeur: prices.priceRevendeur
+    };
+    if (d5 !== undefined) patch.prix_remise_5 = d5 > 0 ? d5 : null;
+    if (d10 !== undefined) patch.prix_remise_10 = d10 > 0 ? d10 : null;
+
+    const { error } = await supabase.from('produits').update(patch).eq('id', id);
     if (error) throw error;
-    setProducts(prev => prev.map(p => p.id === id ? { ...p, ...prices } : p));
+    setProducts(prev => prev.map(p => p.id === id
+      ? { ...p, ...prices, ...(d5 !== undefined ? { priceDiscount5: d5 } : {}), ...(d10 !== undefined ? { priceDiscount10: d10 } : {}) }
+      : p));
   };
 
   const deleteProduct = async (id) => {
@@ -706,6 +757,8 @@ export function DataProvider({ children }) {
         marge: Number(data.margin) || 0,
         marge_revendeur: Number(data.marginRevendeur) || 0,
         marge_grossiste: Number(data.marginGrossiste) || 0,
+        marge_remise_5: Number(data.marginDiscount5) || 0,
+        marge_remise_10: Number(data.marginDiscount10) || 0,
         statut: 'Actif'
       }])
       .select()
@@ -729,7 +782,9 @@ export function DataProvider({ children }) {
         stat: data.stat,
         marge: Number(data.margin) || 0,
         marge_revendeur: Number(data.marginRevendeur) || 0,
-        marge_grossiste: Number(data.marginGrossiste) || 0
+        marge_grossiste: Number(data.marginGrossiste) || 0,
+        marge_remise_5: Number(data.marginDiscount5) || 0,
+        marge_remise_10: Number(data.marginDiscount10) || 0
       })
       .eq('id', id);
     if (error) throw error;
@@ -748,7 +803,9 @@ export function DataProvider({ children }) {
           .update({
             prix_vente: prices.price,
             prix_grossiste: prices.priceGrossiste,
-            prix_revendeur: prices.priceRevendeur
+            prix_revendeur: prices.priceRevendeur,
+            prix_remise_5: prices.priceDiscount5 > 0 ? prices.priceDiscount5 : null,
+            prix_remise_10: prices.priceDiscount10 > 0 ? prices.priceDiscount10 : null
           })
           .eq('id', p.id);
       }));
@@ -1190,7 +1247,7 @@ export function DataProvider({ children }) {
       })));
     }
 
-    const { data: prodData } = await supabase.from('produits').select('stock');
+    const { data: prodData } = await supabase.from('produits').select('id, stock').range(0, 4999);
     if (prodData) {
       setProducts(prev => prev.map(p => {
         const updated = prodData.find(n => n.id === p.id);

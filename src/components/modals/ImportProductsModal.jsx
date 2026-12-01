@@ -147,8 +147,8 @@ export default function ImportProductsModal({ isOpen, onClose }) {
           <p><strong>1.</strong> Chargez votre fichier Excel (.xlsx) ou CSV, ou collez les cellules copiées depuis Excel. Une ligne par produit.</p>
           <p><strong>2.</strong> Vérifiez le rôle de chaque colonne dans le tableau « Colonnes du fichier » : vous pouvez le changer.</p>
           <p>
-            <strong>3.</strong> Prix : le <strong>prix de vente</strong> est arrondi au millier (16 500 → 17 000). Les prix <strong>-5 %</strong> et <strong>-10 %</strong> sont calculés sur ce prix arrondi ;
-            si la colonne « Prix remisé » existe dans votre fichier et que le prix de vente est vide, il sert à retrouver le prix de vente.
+            <strong>3.</strong> Prix : le <strong>prix de vente</strong> est arrondi au millier (16 500 → 17 000). Les prix <strong>-5 %</strong> et <strong>-10 %</strong> sont repris <strong>tels quels</strong> depuis les colonnes « Prix remisé » de votre fichier, sans calcul.
+            S'ils ne sont pas dans le fichier, ils sont calculés sur le prix de vente.
           </p>
           <p className="text-emerald-700">Le stock n'est pas importé : il entre par les achats, avec le lot et la date de péremption. Seule la première feuille Excel est lue.</p>
         </div>

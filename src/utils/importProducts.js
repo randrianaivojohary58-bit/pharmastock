@@ -233,7 +233,7 @@ export const normalizeProductRows = (parsed, existingProducts, options = {}) => 
       if (!priceRevendeur) priceRevendeur = auto.priceRevendeur;
     }
     // Prix de vente (détail) : arrondi au millier le plus proche (16 500 → 17 000)
-    // Les prix remisés -5 % / -10 % sont recalculés à partir de ce prix arrondi (voir getPriceForTier)
+    // Les prix remisés -5 % / -10 % ne sont PAS recalculés : on garde ceux du fichier Excel
     if (price > 0) {
       const rounded = roundToNearestThousand(price);
       if (rounded > 0) price = rounded;
@@ -250,6 +250,9 @@ export const normalizeProductRows = (parsed, existingProducts, options = {}) => 
       code, name, type, conditionnement,
       category: (raw.category || '').trim(),
       tva, buyPrice, price, priceGrossiste, priceRevendeur,
+      // Prix remisés pris tels quels dans le fichier (0 = non fourni → calculés à l'affichage)
+      priceDiscount5: toNumber(raw.discount5),
+      priceDiscount10: toNumber(raw.discount10),
       rayon: (raw.rayon || '').trim(), allee: (raw.allee || '').trim(), etagere: (raw.etagere || '').trim(), casier: (raw.casier || '').trim()
     };
 
