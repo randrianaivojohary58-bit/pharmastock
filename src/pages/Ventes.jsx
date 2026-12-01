@@ -12,7 +12,9 @@ import TicketModal from '../components/modals/TicketModal';
 import ConfirmModal from '../components/common/ConfirmModal';
 import { formatMoney } from '../utils/format';
 import { formatDate } from '../utils/dates';
-import { saleTotal, saleRest, isCounted, isOverdue, todayStr } from '../utils/salesStats';
+import {
+  saleTotal, saleRest, isCounted, isOverdue, todayStr, monthOf
+} from '../utils/salesStats';
 
 export default function Ventes() {
   const { sales, deleteSale } = useData();
@@ -29,11 +31,14 @@ export default function Ventes() {
     (s.client || '').toLowerCase().includes(search.toLowerCase())
   );
 
-  // Ventes du mois : uniquement les ventes encaissées ou livrées (pas les proformas)
-  const month = todayStr().slice(0, 7);
-  const monthSales = sales.filter(s => isCounted(s) && (s.date || '').startsWith(month));
+  // Ventes du mois : normalise la date (timestamp ISO, YYYY-MM-DD, objet Date…)
+  const month = monthOf(todayStr());
+  const monthSales = sales.filter(s => isCounted(s) && monthOf(s.date) === month);
   const totalMonth = monthSales.reduce((a, s) => a + saleTotal(s), 0);
-  const cartons = monthSales.reduce((a, s) => a + (s.products || []).reduce((b, p) => b + (p.quantity || 0), 0), 0);
+  const cartons = monthSales.reduce(
+    (a, s) => a + (s.products || []).reduce((b, p) => b + (p.quantity || 0), 0),
+    0
+  );
   const totalRest = sales.reduce((a, s) => a + saleRest(s), 0);
 
   const handleDelete = async () => {
@@ -148,8 +153,14 @@ export default function Ventes() {
                       <td className="px-4 py-3">
                         <span className="px-2 py-1 bg-blue-100 text-blue-700 rounded text-[10px] font-bold">{sale.clientType || '—'}</span>
                       </td>
-                      <td className="px-4 py-3"><span className="rounded-full bg-sky-100 px-2 py-1 text-[10px] font-bold text-sky-700">{productsList.length} produit(s)</span></td>
-                      <td className="px-4 py-3"><span className="rounded-md bg-violet-100 px-2 py-1 font-bold text-violet-700">{cartonsCount}</span></td>
+                      <td className="px-4 py-3">
+                        <span className="rounded-full bg-sky-100 px-2 py-1 text-[10px] font-bold text-sky-700">
+                          {productsList.length} produit(s)
+                        </span>
+                      </td>
+                      <td className="px-4 py-3">
+                        <span className="rounded-md bg-violet-100 px-2 py-1 font-bold text-violet-700">{cartonsCount}</span>
+                      </td>
                       <td className="px-4 py-3 font-bold text-emerald-700">{formatMoney(total)}</td>
                       <td className={`px-4 py-3 font-bold ${rest > 0 ? 'text-orange-600' : 'text-gray-400'}`}>
                         {rest > 0 ? formatMoney(rest) : '—'}
