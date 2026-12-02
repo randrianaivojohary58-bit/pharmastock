@@ -44,18 +44,21 @@ export const getProductsOfSupplier = (supplierId, purchases, products) => {
 };
 
 // ============================================================
-// ARRONDI : 16500 → 17000 (arrondi au millier le plus proche, seuil 500)
-//   - 16300 → 16000
-//   - 16499 → 16000
-//   - 16500 → 17000
-//   - 16501 → 17000
+// ARRONDI : toujours vers le HAUT, jamais vers le bas
+//   - Prix de 1 000 Ar et plus : au millier supérieur
+//       16 500 → 17 000 · 10 100 → 11 000 · 5 694 → 6 000 · 16 000 → 16 000
+//   - Prix inférieur à 1 000 Ar : aux 500 Ar supérieurs
+//       270 → 500 · 400 → 500 · 500 → 500 · 600 → 1 000
 // ============================================================
-export const roundToNearestThousand = (value) => {
+export const roundUpToThousand = (value) => {
   const n = Number(value) || 0;
   if (n <= 0) return 0;
-  const rounded = Math.round(n / 1000) * 1000;
-  return rounded > 0 ? rounded : n;   // un prix < 500 Ar reste inchangé au lieu de tomber à 0
+  if (n < 1000) return Math.ceil(n / 500) * 500;
+  return Math.ceil(n / 1000) * 1000;
 };
+
+// Ancien nom conservé pour ne pas casser les imports existants
+export const roundToNearestThousand = roundUpToThousand;
 
 // ============================================================
 // 4 NIVEAUX DE PRIX utilisables dans une vente
@@ -64,7 +67,7 @@ export const PRICE_TIERS = [
   { id: 'revendeur',  label: 'Prix revendeur', hint: 'Pharmacie / Clinique / Hôpital / Revendeur' },
   { id: 'discount5',  label: 'Remisé 5 %',     hint: 'sur le prix de vente' },
   { id: 'discount10', label: 'Remisé 10 %',    hint: 'sur le prix de vente' },
-  { id: 'retail',     label: 'Prix de vente',  hint: 'détail (arrondi au millier)' }
+  { id: 'retail',     label: 'Prix de vente',  hint: 'détail (prix revendeur arrondi au millier supérieur)' }
 ];
 
 // Types de clients qui utilisent le prix revendeur par défaut
@@ -75,7 +78,9 @@ export const RESELLER_CLIENT_TYPES = ['revendeur', 'pharmacie', 'clinique', 'hô
 //   - tierId      = 'revendeur' | 'discount5' | 'discount10' | 'retail'
 export const getPriceForTier = (baseProduct, tierId) => {
   if (!baseProduct) return 0;
-  const retail = roundToNearestThousand(baseProduct.price || 0);
+  // Prix de détail = PRIX REVENDEUR arrondi au millier supérieur (à défaut, le prix de vente enregistré)
+  //   16 500 → 17 000 · 10 100 → 11 000 · 5 694 → 6 000 · 400 → 500 · 600 → 1 000
+  const retail = roundUpToThousand(baseProduct.priceRevendeur || baseProduct.price || 0);
   switch (tierId) {
     case 'revendeur':
       return Number(baseProduct.priceRevendeur || retail) || retail;

@@ -201,6 +201,9 @@ export default function ProductModal({ isOpen, onClose, product }) {
           <label className="block text-xs font-medium mb-1.5">Prix Revendeur</label>
           <input type="number" value={form.priceRevendeur} onChange={(e) => setForm({ ...form, priceRevendeur: Number(e.target.value) })}
             className="w-full h-10 px-3 border border-gray-200 rounded-lg text-xs" />
+          <p className="text-[10px] text-emerald-700 font-semibold mt-1">
+            Détail affiché : {roundToNearestThousand(form.priceRevendeur || form.price).toLocaleString('fr-FR')} Ar (prix revendeur arrondi vers le haut)
+          </p>
         </div>
 
         <div>
@@ -208,7 +211,7 @@ export default function ProductModal({ isOpen, onClose, product }) {
             Prix -5 % <span className="font-normal text-gray-400">(vide ou 0 = calculé)</span>
           </label>
           <input type="number" value={form.priceDiscount5 || ''}
-            placeholder={`Calculé : ${Math.round(roundToNearestThousand(form.price) * 0.95)}`}
+            placeholder={`Calculé : ${Math.round(roundToNearestThousand(form.priceRevendeur || form.price) * 0.95)}`}
             onChange={(e) => setForm({ ...form, priceDiscount5: e.target.value === '' ? 0 : Number(e.target.value) })}
             className="w-full h-10 px-3 border border-orange-200 bg-orange-50 rounded-lg text-xs" />
         </div>
@@ -217,7 +220,7 @@ export default function ProductModal({ isOpen, onClose, product }) {
             Prix -10 % <span className="font-normal text-gray-400">(vide ou 0 = calculé)</span>
           </label>
           <input type="number" value={form.priceDiscount10 || ''}
-            placeholder={`Calculé : ${Math.round(roundToNearestThousand(form.price) * 0.90)}`}
+            placeholder={`Calculé : ${Math.round(roundToNearestThousand(form.priceRevendeur || form.price) * 0.90)}`}
             onChange={(e) => setForm({ ...form, priceDiscount10: e.target.value === '' ? 0 : Number(e.target.value) })}
             className="w-full h-10 px-3 border border-orange-200 bg-orange-50 rounded-lg text-xs" />
         </div>

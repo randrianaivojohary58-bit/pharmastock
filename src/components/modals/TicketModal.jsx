@@ -67,6 +67,11 @@ export default function TicketModal({ isOpen, onClose, sale }) {
   const rest = totalTTC - paid;
   const cartons = products.reduce((s, p) => s + (Number(p.quantity) || 0), 0);
 
+  // Espèces : argent remis par le client et monnaie rendue (saisis à la caisse)
+  const received = Number(sale.amountReceived) || 0;
+  const change = Number(sale.changeGiven) || 0;
+  const showCash = sale.payment === 'Espèces' && received > 0;
+
   // ---- Type de document ----
   const isProforma = !!sale.isProforma || sale.status === 'En attente';
   const hasRest = !isProforma && rest > 0.5;
@@ -263,8 +268,8 @@ export default function TicketModal({ isOpen, onClose, sale }) {
                           </div>
                         )}
                         {lot.expiry && (
-                          <div style={{ fontSize: '8.5px', color: '#666' }}>
-                            Exp. : {formatDate(lot.expiry)}
+                          <div style={{ fontSize: '9px', color: '#000', fontWeight: 'bold' }}>
+                            Péremption : {formatDate(lot.expiry)}
                           </div>
                         )}
                       </td>
@@ -317,6 +322,18 @@ export default function TicketModal({ isOpen, onClose, sale }) {
                 <span>Payé ({sale.payment || 'Espèces'}) :</span>
                 <span>{formatMoney(paid)}</span>
               </div>
+              {showCash && (
+                <>
+                  <div className="row">
+                    <span>Argent reçu :</span>
+                    <span>{formatMoney(received)}</span>
+                  </div>
+                  <div className="row bold" style={{ fontSize: '12px' }}>
+                    <span>RENDU :</span>
+                    <span>{formatMoney(change)}</span>
+                  </div>
+                </>
+              )}
               {hasRest && (
                 <div className="row bold" style={{ color: '#b91c1c' }}>
                   <span>RESTE À PAYER :</span>
@@ -329,7 +346,7 @@ export default function TicketModal({ isOpen, onClose, sale }) {
                   <span>{formatDate(sale.echeance)}{late ? ' (dépassée)' : ''}</span>
                 </div>
               )}
-              {rest < -0.5 && (
+              {!showCash && rest < -0.5 && (
                 <div className="row">
                   <span>Monnaie rendue :</span>
                   <span>{formatMoney(Math.abs(rest))}</span>

@@ -59,6 +59,11 @@ export default function InvoiceModal({ isOpen, onClose, sale }) {
   const rest = Math.max(totalTTC - paid, 0);
   const totalWords = convertNumberToWords(Math.round(totalTTC));
 
+  // Espèces : argent remis par le client et monnaie rendue (saisis à la caisse)
+  const received = Number(sale.amountReceived) || 0;
+  const change = Number(sale.changeGiven) || 0;
+  const showCash = sale.payment === 'Espèces' && received > 0;
+
   // ---- Type de document ----
   const isProforma = !!sale.isProforma || sale.status === 'En attente';
   const docTitle = isProforma ? 'FACTURE PROFORMA' : 'FACTURE';
@@ -240,6 +245,14 @@ export default function InvoiceModal({ isOpen, onClose, sale }) {
             {!isProforma && (
               <div className="mt-2 space-y-1">
                 <div className="flex justify-between"><span>Payé{paid > 0 ? ` (${sale.payment})` : ''}</span><strong className="text-emerald-700">{formatMoney(paid)}</strong></div>
+                {showCash && (
+                  <>
+                    <div className="flex justify-between"><span>Argent reçu</span><strong>{formatMoney(received)}</strong></div>
+                    <div className="flex justify-between text-blue-700 font-bold text-xs">
+                      <span>Rendu</span><strong>{formatMoney(change)}</strong>
+                    </div>
+                  </>
+                )}
                 {hasRest && (
                   <div className="flex justify-between text-red-600 font-bold text-xs">
                     <span>Reste à payer</span><strong>{formatMoney(rest)}</strong>

@@ -66,6 +66,8 @@ const mapSaleRow = (s) => ({
   payment: s.type_paiement,
   status: s.statut,
   paid: s.montant_paye,
+  amountReceived: Number(s.montant_recu) || 0,    // argent reçu du client (espèces)
+  changeGiven: Number(s.monnaie_rendue) || 0,     // monnaie rendue
   echeance: s.echeance,
   remiseRate: Number(s.remise) || 0,
   creditDays: s.credit_days ?? null,   // ⬅️ délai de crédit personnalisé par vente
@@ -317,12 +319,14 @@ export function DataProvider({ children }) {
           ]
         : (lotsDb || []);
 
+      let firstLotUsed = null;
       for (const lot of orderedLots) {
         if (remainingQty <= 0) break;
         if (lot.quantite <= 0) continue;
 
         const deduct = Math.min(lot.quantite, remainingQty);
         const newQty = lot.quantite - deduct;
+        if (!firstLotUsed) firstLotUsed = lot.id;
 
         const { error: updErr } = await supabase
           .from('lots')
@@ -331,6 +335,11 @@ export function DataProvider({ children }) {
         if (updErr) throw updErr;
 
         remainingQty -= deduct;
+      }
+
+      // La ligne n'avait pas de lot : on enregistre celui qui a servi (FEFO), pour la facture et le ticket
+      if (!ligne.lot_id && firstLotUsed && ligne.id) {
+        await supabase.from('lignes_vente').update({ lot_id: firstLotUsed }).eq('id', ligne.id);
       }
 
       // Le stock du produit baisse seulement de la quantité prélevée sur les lots
@@ -1016,6 +1025,10 @@ export function DataProvider({ children }) {
   // ==========================================
   const addSale = async (saleData) => {
     try {
+      // Garde-fou : jamais de vente sans produit
+      if (!Array.isArray(saleData.products) || !saleData.products.some(p => Number(p.quantity) > 0)) {
+        throw new Error('Une vente doit contenir au moins un produit.');
+      }
       const isPaidNow = saleData.status === 'Payée' || saleData.status === 'Partielle';
 
       const { data: venteDb, error: venteErr } = await supabase
@@ -1027,6 +1040,8 @@ export function DataProvider({ children }) {
           type_paiement: saleData.payment,
           statut: saleData.status,
           montant_paye: saleData.paid,
+          montant_recu: Number(saleData.amountReceived) > 0 ? Number(saleData.amountReceived) : null,
+          monnaie_rendue: Number(saleData.changeGiven) > 0 ? Number(saleData.changeGiven) : null,
           echeance: saleData.echeance,
           remise: Number(saleData.remiseRate) || 0,
           credit_days: saleData.creditDays ?? null,   // ⬅️ délai de crédit personnalisé
@@ -1045,11 +1060,12 @@ export function DataProvider({ children }) {
         prix_unitaire: p.price,
         tva: p.tva
       }));
-      const { error: lignesErr } = await supabase.from('lignes_vente').insert(lignes);
+      const { data: insertedLignes, error: lignesErr } = await supabase
+        .from('lignes_vente').insert(lignes).select();
       if (lignesErr) throw lignesErr;
 
       if (isPaidNow) {
-        await deductStockForLines(lignes);
+        await deductStockForLines(insertedLignes?.length ? insertedLignes : lignes);
         await reloadProducts();
       }
 
@@ -1112,6 +1128,11 @@ export function DataProvider({ children }) {
         lignesForStock = inserted;
       }
 
+      // Garde-fou : une vente ne peut pas se retrouver sans produit
+      if (!lignesForStock || lignesForStock.length === 0) {
+        throw new Error('Une vente doit contenir au moins un produit.');
+      }
+
       const headerUpdate = {
         type_paiement: saleData.payment,
         statut: saleData.status,
@@ -1121,6 +1142,10 @@ export function DataProvider({ children }) {
         credit_days: saleData.creditDays ?? null   // ⬅️ délai de crédit personnalisé
       };
       if (saleData.remiseRate !== undefined) headerUpdate.remise = Number(saleData.remiseRate) || 0;
+      if (saleData.amountReceived !== undefined) {
+        headerUpdate.montant_recu = Number(saleData.amountReceived) > 0 ? Number(saleData.amountReceived) : null;
+        headerUpdate.monnaie_rendue = Number(saleData.changeGiven) > 0 ? Number(saleData.changeGiven) : null;
+      }
       if (willBePaid) headerUpdate.user_name = cashierName;
       if (!alreadyDeducted && saleData.clientId) headerUpdate.client_id = saleData.clientId;
       if (!alreadyDeducted && saleData.date) headerUpdate.date_vente = saleData.date;
@@ -1148,6 +1173,8 @@ export function DataProvider({ children }) {
             payment: saleData.payment,
             status: saleData.status,
             paid: saleData.paid,
+            amountReceived: saleData.amountReceived ?? s.amountReceived,
+            changeGiven: saleData.changeGiven ?? s.changeGiven,
             echeance: saleData.echeance,
             remiseRate: saleData.remiseRate ?? s.remiseRate,
             creditDays: saleData.creditDays ?? s.creditDays,

@@ -12,7 +12,7 @@ const todayISO = () => {
   return `${yyyy}-${mm}-${dd}`;
 };
 
-export default function LotModal({ isOpen, onClose, productId, lotId }) {
+export default function LotModal({ isOpen, onClose, productId, lotId, defaultProductId }) {
   const { products, addLot, updateLot } = useData();
   const { showToast } = useToast();
   const isEdit = !!(productId && lotId);
@@ -43,9 +43,23 @@ export default function LotModal({ isOpen, onClose, productId, lotId }) {
         });
       }
     } else {
-      setForm({ productId: '', productLabel: '', lotNumber: '', quantity: 0, expiry: '', promoRate: 0 });
+      // Ouvert depuis un produit (raccourci) : produit déjà choisi, quantité = reste sans lot
+      const preset = defaultProductId ? products.find(p => p.id === defaultProductId) : null;
+      if (preset) {
+        const presetLots = (preset.lots || []).reduce((s, l) => s + (l.stock || 0), 0);
+        setForm({
+          productId: preset.id,
+          productLabel: productLabelOf(preset),
+          lotNumber: '',
+          quantity: Math.max((preset.stock || 0) - presetLots, 0),
+          expiry: '',
+          promoRate: 0
+        });
+      } else {
+        setForm({ productId: '', productLabel: '', lotNumber: '', quantity: 0, expiry: '', promoRate: 0 });
+      }
     }
-  }, [isOpen, productId, lotId, products]);
+  }, [isOpen, productId, lotId, defaultProductId, products]);
 
   // Produit sélectionné
   const selectedProduct = useMemo(

@@ -71,6 +71,9 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
   const isCaissier = profile?.roleKey === 'caissier';
 
   const [docType, setDocType] = useState('Facture');
+  // Argent remis par le client (espèces) : sert à calculer la monnaie à rendre
+  const [received, setReceived] = useState('');
+  useEffect(() => { setReceived(''); }, [sale, isOpen]);
 
   const [showNewClient, setShowNewClient] = useState(false);
   const [newClient, setNewClient] = useState({
@@ -136,15 +139,26 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
           : (sale.echeance || ''),
         lines: sale.products.map(p => {
           const product = products.find(prod => prod.id === p.productId);
-          const lotObj = product?.lots.find(lo => lo._dbId === p.lot || lo.id === p.lot);
+          const lotObj = product?.lots.find(lo => lo._db_id === p.lot || lo.id === p.lot);
           const lotId = lotObj ? lotObj.id : (p.lot || '');
-          const tier = p.tier || defaultTierForClient(sale.clientType);
+          // Le prix enregistré dans la vente fait foi (prix négocié inclus).
+          // On retrouve le type de prix qui donne exactement ce prix ; sinon c'est un prix négocié.
+          const storedPrice = Number(p.price) || 0;
+          const defTier = defaultTierForClient(sale.clientType);
+          let tier = p.tier || defTier;
+          if (product && storedPrice > 0) {
+            const candidates = [p.tier, defTier, ...PRICE_TIERS.map(t => t.id)].filter(Boolean);
+            const found = candidates.find(id =>
+              id !== 'custom' && getPriceForClient(product, sale.clientType, lotId, id) === storedPrice
+            );
+            tier = found || 'custom';
+          }
           return {
             productId: p.productId,
             lot: lotId,
             quantity: p.quantity,
             tier,
-            price: getPriceForClient(product, sale.clientType, lotId, tier)
+            price: storedPrice > 0 ? storedPrice : getPriceForClient(product, sale.clientType, lotId, tier)
           };
         })
       });
@@ -172,6 +186,7 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
       let hasChanged = false;
       const newLines = prev.lines.map(line => {
         if (!line.productId) return line;
+        if (line.tier === 'custom') return line;   // prix négocié : jamais recalculé
         const product = products.find(p => p.id === line.productId);
         if (!product) return line;
         const tier = line.tier || defaultTier;
@@ -198,16 +213,25 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
       const product = products.find(p => p.id === value);
       const lots = product?.lots.filter(l => l.stock > 0).sort((a, b) => new Date(a.expiry) - new Date(b.expiry)) || [];
       newLines[i].lot = lots[0]?.id || '';
-      const tier = newLines[i].tier || defaultTierForClient(clientType);
+      // Nouveau produit : un prix négocié ne se reporte pas, on revient au tarif du client
+      const tier = (newLines[i].tier && newLines[i].tier !== 'custom') ? newLines[i].tier : defaultTierForClient(clientType);
       newLines[i].tier = tier;
       if (product) newLines[i].price = getPriceForClient(product, clientType, newLines[i].lot, tier);
     }
 
-    // Lot OU tier : recalcule le prix
+    // Lot OU tier : recalcule le prix (sauf prix négocié : le montant saisi est conservé)
     if (field === 'lot' || field === 'tier') {
       const product = products.find(p => p.id === newLines[i].productId);
       const tier = field === 'tier' ? value : (newLines[i].tier || defaultTierForClient(clientType));
-      if (product) newLines[i].price = getPriceForClient(product, clientType, newLines[i].lot, tier);
+      if (tier !== 'custom' && product) {
+        newLines[i].price = getPriceForClient(product, clientType, newLines[i].lot, tier);
+      }
+    }
+
+    // Saisie du prix négocié : la ligne passe en « Prix négocié »
+    if (field === 'price') {
+      newLines[i].tier = 'custom';
+      newLines[i].price = value === '' ? '' : Math.max(0, Number(value) || 0);
     }
 
     if (field === 'quantity') {
@@ -239,7 +263,7 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
         const lots = (match.lots || []).filter(l => l.stock > 0).sort((a, b) => new Date(a.expiry) - new Date(b.expiry));
         newLines[i].productId = match.id;
         newLines[i].lot = lots[0]?.id || '';
-        const tier = newLines[i].tier || defaultTierForClient(clientType);
+        const tier = (newLines[i].tier && newLines[i].tier !== 'custom') ? newLines[i].tier : defaultTierForClient(clientType);
         newLines[i].tier = tier;
         newLines[i].price = getPriceForClient(match, clientType, newLines[i].lot, tier);
       }
@@ -292,8 +316,29 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
   const totalTTC = subtotalHT - remiseAmount + totalTVA;
   const rest = Math.max(totalTTC - form.paid, 0);
 
+  // ----- Espèces : argent reçu, montant encaissé, monnaie à rendre -----
+  const alreadyPaid = isEdit ? (Number(sale?.paid) || 0) : 0;            // déjà encaissé avant ce paiement
+  const dueNow = Math.max(totalTTC - alreadyPaid, 0);                    // reste à payer maintenant
+  const receivedNum = Number(received) || 0;
+  const portionPaid = Math.max((Number(form.paid) || 0) - alreadyPaid, 0); // encaissé cette fois
+  const changeDue = form.payment === 'Espèces' && receivedNum > 0
+    ? Math.max(receivedNum - portionPaid, 0)
+    : 0;
+
+  // Quand on saisit l'argent reçu, le montant payé suit (plafonné au total à payer)
+  useEffect(() => {
+    if (form.payment !== 'Espèces' || receivedNum <= 0) return;
+    const target = Math.min(alreadyPaid + receivedNum, totalTTC);
+    setForm(prev => (Math.abs((Number(prev.paid) || 0) - target) < 0.01 ? prev : { ...prev, paid: target }));
+  }, [receivedNum, totalTTC, form.payment, alreadyPaid]);
+
   const isCaisseMode = isEdit && isCaissier;
   const canPrintProforma = !isCaisseMode && (!isEdit || sale?.status === 'En attente');
+
+  // Une vente doit contenir au moins un produit avec une quantité supérieure à 0
+  const validLinesCount = form.lines.filter(l => l.productId && Number(l.quantity) > 0).length;
+  const hasNoProduct = validLinesCount === 0;
+  const hasZeroQtyLine = form.lines.some(l => l.productId && !(Number(l.quantity) > 0));
 
   const hasLotOverflow = form.lines.some(l => {
     if (!l.productId) return false;
@@ -407,6 +452,10 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
   };
 
   const buildSaleData = (asProforma = false) => {
+    if (hasNoProduct) {
+      showToast('Attention', 'Une vente doit contenir au moins un produit. Ajoutez un produit avec une quantité supérieure à 0.', 'error');
+      return null;
+    }
     if (!selectedClient) { showToast('Attention', 'Sélectionnez un client dans la liste', 'error'); return null; }
 
     const ids = form.lines.map(l => l.productId).filter(Boolean);
@@ -417,9 +466,17 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
 
     for (const line of form.lines) {
       if (!line.productId) continue;
+      if (!(Number(line.quantity) > 0)) {
+        showToast('Attention', `Saisissez une quantité pour « ${products.find(p => p.id === line.productId)?.name || 'le produit'} » ou supprimez la ligne.`, 'error');
+        return null;
+      }
       const info = getLineInfo(line);
       if (!info.hasLots) {
         showToast('Attention', `Le produit "${products.find(p => p.id === line.productId)?.name}" n'a plus de stock.`, 'error');
+        return null;
+      }
+      if (line.tier === 'custom' && !(Number(line.price) > 0)) {
+        showToast('Attention', `Saisissez le prix négocié de « ${products.find(p => p.id === line.productId)?.name} ».`, 'error');
         return null;
       }
       if (line.quantity > info.available) {
@@ -444,7 +501,7 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
       return {
         productId: l.productId,
         name: product?.name || 'Produit inconnu',
-        lot: lotObj?._dbId || null,
+        lot: lotObj?._db_id || null,
         lotLabel: l.lot,
         quantity: l.quantity,
         price: l.price || 0,
@@ -467,6 +524,8 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
       payment: forcePending ? 'En attente' : form.payment,
       status,
       paid: paidAmount,
+      amountReceived: forcePending || form.payment !== 'Espèces' ? 0 : receivedNum,
+      changeGiven: forcePending || form.payment !== 'Espèces' ? 0 : changeDue,
       creditDays: isCredit && !forcePending ? form.creditDays : null,
       echeance: forcePending ? null : (form.echeance || null)
     };
@@ -501,7 +560,21 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
 
     if (isCaisseMode) {
       if (!sale) { showToast('Erreur', 'Action non autorisée', 'error'); return; }
+      if (!(sale.products || []).some(p => Number(p.quantity) > 0)) {
+        showToast('Attention', 'Cette vente ne contient aucun produit : impossible de l\'encaisser.', 'error');
+        return;
+      }
       if (!validateCredit(totalTTC)) return;
+
+      // Les prix ne sont modifiables qu'à la première validation (stock pas encore déduit)
+      const canEditPrices = !sale.stockDeduit;
+      if (canEditPrices) {
+        const bad = form.lines.find(l => l.productId && !(Number(l.price) > 0));
+        if (bad) {
+          showToast('Attention', `Le prix de « ${products.find(p => p.id === bad.productId)?.name || 'un produit'} » doit être supérieur à 0.`, 'error');
+          return;
+        }
+      }
 
       const saleData = {
         number: sale.number,
@@ -509,13 +582,21 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
         client: sale.client,
         clientType: sale.clientType,
         clientId: sale.clientId,
-        products: sale.products.map(p => ({
-          productId: p.productId, name: p.name, lot: p.lot,
-          quantity: p.quantity, price: p.price, tva: p.tva, tier: p.tier || 'retail'
-        })),
+        products: sale.products.map(p => {
+          const l = canEditPrices ? form.lines.find(x => x.productId === p.productId) : null;
+          return {
+            productId: p.productId, name: p.name, lot: p.lot,
+            quantity: p.quantity,
+            price: l ? (Number(l.price) || p.price) : p.price,
+            tva: p.tva,
+            tier: l?.tier || p.tier || 'retail'
+          };
+        }),
         payment: form.payment,
         status: computeStatus(form.paid, totalTTC),
         paid: form.paid,
+        amountReceived: form.payment === 'Espèces' ? receivedNum : 0,
+        changeGiven: form.payment === 'Espèces' ? changeDue : 0,
         remiseRate,
         creditDays: isCredit ? form.creditDays : null,
         echeance: form.echeance || null
@@ -545,6 +626,7 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
 
   // Retourne le label d'un tier (pour l'affichage du récap)
   const tierLabel = (id) => {
+    if (id === 'custom') return 'Prix négocié';
     const t = PRICE_TIERS.find(x => x.id === id);
     return t ? t.label : 'Prix de vente';
   };
@@ -561,9 +643,9 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
           {canPrintProforma && (
             <button
               onClick={handleProforma}
-              disabled={hasLotOverflow}
+              disabled={hasLotOverflow || hasNoProduct}
               className={`px-4 py-2 rounded-lg text-xs font-semibold flex items-center gap-1.5 ${
-                hasLotOverflow
+                hasLotOverflow || hasNoProduct
                   ? 'bg-gray-100 text-gray-400 border border-gray-200 cursor-not-allowed'
                   : 'bg-orange-50 text-orange-700 border border-orange-200 hover:bg-orange-100'
               }`}
@@ -574,9 +656,10 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
 
           <button
             onClick={handleSave}
-            disabled={hasLotOverflow}
+            disabled={hasLotOverflow || hasNoProduct}
+            title={hasNoProduct ? 'Ajoutez au moins un produit' : undefined}
             className={`px-4 py-2 rounded-lg text-xs font-semibold shadow-sm ${
-              hasLotOverflow
+              hasLotOverflow || hasNoProduct
                 ? 'bg-gray-300 text-white cursor-not-allowed'
                 : 'bg-emerald-600 text-white hover:bg-emerald-700'
             }`}
@@ -779,6 +862,34 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
                 />
               </div>
 
+              {form.payment === 'Espèces' && (
+                <>
+                  <div>
+                    <label className="block text-xs font-medium mb-2">Argent reçu du client</label>
+                    <input
+                      type="number" min={0}
+                      value={received}
+                      onChange={(e) => setReceived(e.target.value)}
+                      placeholder={dueNow > 0 ? `ex. ${Math.ceil(dueNow)}` : '0'}
+                      className="w-full h-10 px-3 border border-blue-200 bg-blue-50 rounded-lg text-xs font-bold text-blue-800 focus:ring-2 focus:ring-blue-400 outline-none"
+                    />
+                  </div>
+                  <div className="flex items-end">
+                    <div className={`w-full h-10 px-3 rounded-lg border text-xs flex items-center justify-between ${
+                      changeDue > 0 ? 'bg-blue-50 border-blue-300 text-blue-800' : 'bg-gray-50 border-gray-200 text-gray-400'
+                    }`}>
+                      <span>Monnaie à rendre</span>
+                      <strong>{formatMoney(changeDue)}</strong>
+                    </div>
+                  </div>
+                  {receivedNum > 0 && receivedNum + 0.5 < dueNow && (
+                    <p className="col-span-2 text-[11px] text-orange-600 font-semibold -mt-2">
+                      Montant reçu inférieur au reste à payer ({formatMoney(dueNow)}) : paiement partiel.
+                    </p>
+                  )}
+                </>
+              )}
+
               <div>
                 <label className="block text-xs font-medium mb-2">Remise (%)</label>
                 <input
@@ -881,15 +992,79 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
               const typedText = line.productText ?? (product ? productLabel(product) : '');
 
               if (isCaisseMode) {
+                // Prix modifiable à la caisse seulement avant la 1re validation (stock pas encore déduit)
+                const canEditPrice = !sale?.stockDeduit;
+                const caisseRetail = product ? getPriceForTier(product, 'retail') : 0;
+                const unit = Number(line.price) || 0;
+                const cDiff = caisseRetail - unit;
+                const cPct = caisseRetail > 0 ? (cDiff / caisseRetail) * 100 : 0;
+                const cost = product ? (Number(product.buyPrice) || 0) : 0;
+                const caisseBelowCost = cost > 0 && unit > 0 && unit < cost;
+                const defTier = defaultTierForClient(clientType);
+
                 return (
-                  <div key={i} className="flex justify-between items-center p-3 bg-gray-50 rounded-lg border border-gray-100">
-                    <div>
-                      <strong className="block text-xs text-gray-800">{product?.name || 'Produit inconnu'}</strong>
-                      <span className="text-[10px] text-gray-500">
-                        Lot: {line.lot || '—'} — Qté: {line.quantity} — {tierLabel(line.tier)}
-                      </span>
+                  <div key={i} className="p-3 bg-gray-50 rounded-lg border border-gray-100">
+                    <div className="flex justify-between items-center gap-3">
+                      <div className="min-w-0">
+                        <strong className="block text-xs text-gray-800">{product?.name || 'Produit inconnu'}</strong>
+                        <span className="text-[10px] text-gray-500">
+                          Lot: {line.lot || '—'} — Qté: {line.quantity} — {tierLabel(line.tier)}
+                        </span>
+                        {(() => {
+                          const lotExpiry = product?.lots?.find(l => l.id === line.lot)?.expiry;
+                          return lotExpiry ? (
+                            <span className="block text-[10px] font-semibold text-orange-600">
+                              Péremption : {formatDate(lotExpiry)}
+                            </span>
+                          ) : null;
+                        })()}
+                      </div>
+                      <strong className="text-sm text-emerald-700 whitespace-nowrap">{formatMoney(info.total)}</strong>
                     </div>
-                    <strong className="text-sm text-emerald-700">{formatMoney(info.total)}</strong>
+
+                    <div className="mt-2 flex flex-wrap items-center gap-2">
+                      <span className="text-[10px] text-gray-500">Prix unitaire</span>
+                      {canEditPrice ? (
+                        <>
+                          <input
+                            type="number" min={0} step={100}
+                            value={line.price === 0 || line.price === '' ? '' : line.price}
+                            onChange={(e) => updateLine(i, 'price', e.target.value)}
+                            className={`w-32 h-9 px-2 border rounded-lg text-xs font-bold ${
+                              caisseBelowCost ? 'border-red-400 bg-red-50 text-red-700'
+                                : line.tier === 'custom' ? 'border-purple-300 bg-purple-50 text-purple-800'
+                                : 'border-gray-200 bg-white text-gray-800'
+                            }`}
+                          />
+                          <span className="text-[10px] text-gray-500">Ar</span>
+                          {line.tier === 'custom' && (
+                            <button
+                              type="button"
+                              onClick={() => updateLine(i, 'tier', defTier)}
+                              className="text-[10px] font-semibold text-gray-500 underline hover:text-gray-700"
+                            >
+                              ↺ Tarif normal
+                            </button>
+                          )}
+                        </>
+                      ) : (
+                        <>
+                          <strong className="text-xs text-gray-800">{formatMoney(unit)}</strong>
+                          <span className="text-[10px] text-gray-400 flex items-center gap-1"><Lock className="w-3 h-3" /> prix verrouillé (stock déjà déduit)</span>
+                        </>
+                      )}
+                    </div>
+
+                    {canEditPrice && line.tier === 'custom' && unit > 0 && caisseRetail > 0 && cDiff > 0 && (
+                      <p className="mt-1 text-[10px] text-orange-600 font-semibold">
+                        Remise : {formatMoney(cDiff)} ({cPct.toFixed(1)} %) vs détail ({formatMoney(caisseRetail)})
+                      </p>
+                    )}
+                    {caisseBelowCost && (
+                      <p className="mt-1 text-[10px] text-red-600 font-bold">
+                        ⚠ Inférieur au prix d'achat ({formatMoney(cost)}) : vente à perte
+                      </p>
+                    )}
                   </div>
                 );
               }
@@ -897,11 +1072,17 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
               // Prix de référence pour afficher l'économie éventuelle
               const retailPrice = product ? getPriceForTier(product, 'retail') : 0;
               const currentTierLabel = tierLabel(line.tier);
+              const isCustom = line.tier === 'custom';
+              const buyPrice = product ? (Number(product.buyPrice) || 0) : 0;
+              const negoPrice = Number(line.price) || 0;
+              const negoDiff = retailPrice - negoPrice;                       // > 0 : remise accordée
+              const negoPct = retailPrice > 0 ? (negoDiff / retailPrice) * 100 : 0;
+              const belowCost = isCustom && buyPrice > 0 && negoPrice > 0 && negoPrice < buyPrice;
 
               return (
                 <div key={i} className="grid grid-cols-12 gap-4 items-start">
                   {/* Produit */}
-                  <div className="col-span-4 relative">
+                  <div className="col-span-3 relative">
                     <input
                       list={`sale-products-${i}`}
                       value={typedText}
@@ -1006,7 +1187,7 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
                   </div>
 
                   {/* Quantité */}
-                  <div className="col-span-2">
+                  <div className="col-span-1">
                     <input
                       type="number"
                       min={1}
@@ -1025,19 +1206,55 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
                   </div>
 
                   {/* Type de prix + prix unitaire + total */}
-                  <div className="col-span-2">
+                  <div className="col-span-3">
                     <select
                       value={line.tier || 'retail'}
                       onChange={(e) => updateLine(i, 'tier', e.target.value)}
-                      className="w-full h-10 px-2 border border-gray-200 rounded-lg text-[11px] font-semibold"
+                      className={`w-full h-10 px-2 border rounded-lg text-[11px] font-semibold ${
+                        isCustom ? 'border-purple-300 bg-purple-50 text-purple-800' : 'border-gray-200'
+                      }`}
                       disabled={!product}
                       title="Type de prix appliqué à cette ligne"
                     >
                       {PRICE_TIERS.map(t => (
                         <option key={t.id} value={t.id}>{t.label}</option>
                       ))}
+                      <option value="custom">Prix négocié (saisie libre)</option>
                     </select>
-                    {product && (
+
+                    {product && isCustom && (
+                      <div className="mt-1.5">
+                        <div className="flex items-center gap-1">
+                          <input
+                            type="number"
+                            min={0}
+                            step={100}
+                            value={line.price === 0 || line.price === '' ? '' : line.price}
+                            onChange={(e) => updateLine(i, 'price', e.target.value)}
+                            placeholder="Prix négocié (Ar)"
+                            className={`w-full h-10 px-2 border rounded-lg text-xs font-bold ${
+                              belowCost ? 'border-red-400 bg-red-50 text-red-700' : 'border-purple-300 bg-white text-purple-800'
+                            }`}
+                          />
+                          <span className="text-[10px] text-gray-500 whitespace-nowrap">Ar</span>
+                        </div>
+                        {negoPrice > 0 && retailPrice > 0 && negoDiff > 0 && (
+                          <p className="mt-1 text-[10px] text-orange-600 font-semibold">
+                            Remise : {formatMoney(negoDiff)} ({negoPct.toFixed(1)} %) vs détail ({formatMoney(retailPrice)})
+                          </p>
+                        )}
+                        {negoPrice > 0 && negoDiff < 0 && (
+                          <p className="mt-1 text-[10px] text-gray-500">Supérieur au prix détail ({formatMoney(retailPrice)})</p>
+                        )}
+                        {belowCost && (
+                          <p className="mt-1 text-[10px] text-red-600 font-bold">
+                            ⚠ Inférieur au prix d'achat ({formatMoney(buyPrice)}) : vente à perte
+                          </p>
+                        )}
+                      </div>
+                    )}
+
+                    {product && !isCustom && (
                       <p className={`mt-1 text-[10px] font-semibold ${
                         line.tier && line.tier !== 'retail' ? 'text-orange-600' : 'text-gray-400'
                       }`}>
@@ -1059,6 +1276,19 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
           </div>
         </div>
 
+        {hasNoProduct && (
+          <div className="bg-red-50 border border-red-200 text-red-700 text-xs p-3 rounded-xl flex gap-2 items-center">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span>Une vente doit contenir au moins un produit. Choisissez un produit et une quantité supérieure à 0 pour pouvoir enregistrer.</span>
+          </div>
+        )}
+        {!hasNoProduct && hasZeroQtyLine && (
+          <div className="bg-orange-50 border border-orange-200 text-orange-700 text-xs p-3 rounded-xl flex gap-2 items-center">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span>Une ligne a une quantité à 0 : saisissez la quantité ou supprimez la ligne avant d'enregistrer.</span>
+          </div>
+        )}
+
         {hasLotOverflow && (
           <div className="bg-red-50 border border-red-200 text-red-700 text-xs p-3 rounded-xl flex gap-2 items-center">
             <AlertCircle className="w-4 h-4 shrink-0" />
@@ -1078,6 +1308,12 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
           {!isMagasinier && (form.paid > 0 || isCredit) && (
             <>
               <div className="flex justify-between"><span>Déjà payé</span><strong>{formatMoney(form.paid)}</strong></div>
+              {form.payment === 'Espèces' && receivedNum > 0 && (
+                <>
+                  <div className="flex justify-between"><span>Argent reçu</span><strong>{formatMoney(receivedNum)}</strong></div>
+                  <div className="flex justify-between text-blue-700"><span className="font-bold">Monnaie rendue</span><strong>{formatMoney(changeDue)}</strong></div>
+                </>
+              )}
               <div className={`flex justify-between ${rest > 0 ? 'text-orange-600' : 'text-emerald-700'}`}>
                 <span className="font-bold">
                   Reste à payer{isCredit && form.echeance ? ` (avant le ${formatDate(form.echeance)} — ${form.creditDays} j)` : ''}

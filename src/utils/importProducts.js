@@ -232,12 +232,12 @@ export const normalizeProductRows = (parsed, existingProducts, options = {}) => 
       if (!priceGrossiste) priceGrossiste = auto.priceGrossiste;
       if (!priceRevendeur) priceRevendeur = auto.priceRevendeur;
     }
-    // Prix de vente (détail) : arrondi au millier le plus proche (16 500 → 17 000)
+    // Prix de vente (détail) = PRIX REVENDEUR arrondi au millier SUPÉRIEUR, jamais vers le bas
+    //   16 500 → 17 000 · 10 100 → 11 000 · 5 694 → 6 000 · 270 → 500 · 400 → 500 · 600 → 1 000
+    // (sans prix revendeur, on arrondit le prix de vente du fichier)
     // Les prix remisés -5 % / -10 % ne sont PAS recalculés : on garde ceux du fichier Excel
-    if (price > 0) {
-      const rounded = roundToNearestThousand(price);
-      if (rounded > 0) price = rounded;
-    }
+    if (priceRevendeur > 0) price = roundToNearestThousand(priceRevendeur);
+    else if (price > 0) price = roundToNearestThousand(price);
 
     // A défaut, les prix grossiste / revendeur suivent le prix de vente
     if (price && !priceGrossiste) priceGrossiste = price;

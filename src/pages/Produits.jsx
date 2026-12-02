@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Plus, Edit, Trash2, Upload, FileDown } from 'lucide-react';
+import { Plus, Edit, Trash2, Upload, FileDown, PackagePlus, ClipboardCheck } from 'lucide-react';
 import { useData } from '../context/DataContext';
 import { useToast } from '../context/ToastContext';
 import { friendlyDeleteError } from '../utils/Errors';
@@ -7,6 +7,8 @@ import PageHeader from '../components/common/PageHeader';
 import SearchBar from '../components/common/SearchBar';
 import ProductModal from '../components/modals/ProductModal';
 import ImportProductsModal from '../components/modals/ImportProductsModal';
+import LotModal from '../components/modals/LotModal';
+import QuickInventoryModal from '../components/modals/QuickInventoryModal';
 import ExportCatalogueModal from '../components/modals/ExportCatalogueModal';
 import ConfirmModal from '../components/common/ConfirmModal';
 import { formatMoney } from '../utils/format';
@@ -33,6 +35,9 @@ export default function Produits() {
   const [exportOpen, setExportOpen] = useState(false);
   const [editProduct, setEditProduct] = useState(null);
   const [deleteId, setDeleteId] = useState(null);
+  // Raccourcis : ajouter un lot / faire l'inventaire directement depuis un produit
+  const [lotProductId, setLotProductId] = useState(null);
+  const [inventoryProduct, setInventoryProduct] = useState(null);
 
   // Liste triée par ordre alphabétique du nom
   const filtered = products
@@ -157,7 +162,28 @@ export default function Produits() {
                     key={p.id}
                     className="border-t border-emerald-100 odd:bg-white even:bg-emerald-50/40 hover:bg-emerald-100/60 transition-colors"
                   >
-                    <td className="px-4 py-3 font-mono text-emerald-700 font-bold">{p.id}</td>
+                    <td className="px-4 py-3">
+                      <div className="font-mono text-emerald-700 font-bold whitespace-nowrap">{p.id}</div>
+                      {/* Raccourcis visibles directement sous le code du produit */}
+                      <div className="mt-1.5 flex gap-1">
+                        <button
+                          type="button"
+                          onClick={() => setLotProductId(p.id)}
+                          className="inline-flex items-center gap-1 px-2 py-1 bg-emerald-600 text-white rounded-md text-[10px] font-bold hover:bg-emerald-700 whitespace-nowrap"
+                          title="Ajouter un lot à ce produit"
+                        >
+                          <PackagePlus className="w-3 h-3" /> Lot
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setInventoryProduct(p)}
+                          className="inline-flex items-center gap-1 px-2 py-1 bg-sky-600 text-white rounded-md text-[10px] font-bold hover:bg-sky-700 whitespace-nowrap"
+                          title="Faire l'inventaire de ce produit"
+                        >
+                          <ClipboardCheck className="w-3 h-3" /> Inventaire
+                        </button>
+                      </div>
+                    </td>
                     <td className="px-4 py-3"><strong className="text-gray-800">{p.name}</strong></td>
                     <td className={`px-4 py-3 font-semibold ${typeColor(p.type)}`}>{p.type || '—'}</td>
                     <td className="px-4 py-3">
@@ -217,6 +243,16 @@ export default function Produits() {
                           }`}>
                             {horsLot} ctn{horsLot < 0 ? ' (désync)' : ''}
                           </strong>
+                          {horsLot > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => setLotProductId(p.id)}
+                              className="ml-1 px-1.5 py-0.5 bg-orange-500 text-white rounded text-[9px] font-bold hover:bg-orange-600"
+                              title="Créer un lot pour ce reste"
+                            >
+                              + Lot
+                            </button>
+                          )}
                         </div>
                       </div>
                     </td>
@@ -262,6 +298,12 @@ export default function Produits() {
       <ProductModal isOpen={modalOpen} onClose={() => setModalOpen(false)} product={editProduct} />
       <ImportProductsModal isOpen={importOpen} onClose={() => setImportOpen(false)} />
       <ExportCatalogueModal isOpen={exportOpen} onClose={() => setExportOpen(false)} />
+      <LotModal isOpen={!!lotProductId} onClose={() => setLotProductId(null)} defaultProductId={lotProductId} />
+      <QuickInventoryModal
+        isOpen={!!inventoryProduct}
+        onClose={() => setInventoryProduct(null)}
+        product={inventoryProduct ? products.find(x => x.id === inventoryProduct.id) || inventoryProduct : null}
+      />
       <ConfirmModal
         isOpen={!!deleteId}
         title="Supprimer le produit ?"
