@@ -10,7 +10,7 @@ const todayISO = () => {
 
 // Inventaire rapide d'un produit, ouvert depuis la page Produits
 export default function QuickInventoryModal({ isOpen, onClose, product }) {
-  const { addInventory } = useData();
+  const { addInventory, products } = useData();
   const { showToast } = useToast();
 
   const [physical, setPhysical] = useState('');
@@ -23,6 +23,8 @@ export default function QuickInventoryModal({ isOpen, onClose, product }) {
 
   if (!product) return null;
 
+  // Fiche liée : le stock appartient à la fiche de base, l'inventaire se fait là-bas
+  const baseProduct = product.baseId ? products.find(p => p.id === product.baseId) : null;
   const theoretical = Number(product.stock) || 0;
   const lotsStock = (product.lots || []).reduce((s, l) => s + (l.stock || 0), 0);
   const hasCount = physical !== '' && !Number.isNaN(Number(physical));
@@ -77,6 +79,12 @@ export default function QuickInventoryModal({ isOpen, onClose, product }) {
       }
     >
       <div className="space-y-4 text-xs">
+        {product.baseId && (
+          <div className="rounded-xl border border-sky-200 bg-sky-50 px-3 py-2 text-sky-800">
+            Ce produit partage le stock de « {baseProduct?.name || product.baseId} ». Comptez ici en <strong>unités de cette fiche</strong> :
+            le stock de la fiche de base sera mis à jour (× {product.facteur}), en gardant les unités isolées.
+          </div>
+        )}
         <div className="rounded-xl border border-sky-100 bg-sky-50 px-3 py-2">
           <strong className="block text-sm text-gray-800">{product.name}</strong>
           <span className="font-mono text-[10px] text-sky-700">{product.id}</span>

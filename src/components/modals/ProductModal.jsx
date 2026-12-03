@@ -13,7 +13,8 @@ const CONDS = ['Chassie (carton)', 'Boîte', 'Flacon', 'Tube', 'Sachet', 'Ampoul
 const EMPTY_FORM = {
   code: '', name: '', type: PRODUCT_TYPES[0], conditionnement: 'Boîte',
   category: '', tva: 20, buyPrice: 0, price: 0, priceGrossiste: 0, priceRevendeur: 0, priceDiscount5: 0, priceDiscount10: 0,
-  rayon: '', allee: '', etagere: '', casier: ''
+  rayon: '', allee: '', etagere: '', casier: '',
+  baseId: '', facteur: 1   // stock partagé avec une autre fiche (ex. boîte de 100 → fiche « pièce »)
 };
 
 export default function ProductModal({ isOpen, onClose, product }) {
@@ -43,7 +44,8 @@ export default function ProductModal({ isOpen, onClose, product }) {
         priceDiscount5: product.priceDiscount5 || 0,
         priceDiscount10: product.priceDiscount10 || 0,
         rayon: product.rayon || '', allee: product.allee || '',
-        etagere: product.etagere || '', casier: product.casier || ''
+        etagere: product.etagere || '', casier: product.casier || '',
+        baseId: product.baseId || '', facteur: product.facteur || 1
       });
     } else {
       setForm(EMPTY_FORM);
@@ -51,6 +53,13 @@ export default function ProductModal({ isOpen, onClose, product }) {
   }, [product, isOpen]);
 
   const productNames = [...new Set(products.map(p => p.name))].sort();
+
+  // Fiches pouvant servir de base : ni elles-mêmes, ni une fiche déjà liée à une autre
+  const isBaseOfOthers = isEdit && products.some(p => p.baseId === product.id);
+  const baseOptions = products
+    .filter(p => !p.baseId && p.id !== form.code)
+    .sort((a, b) => a.name.localeCompare(b.name));
+  const selectedBase = products.find(p => p.id === form.baseId);
 
   // Si le type du produit n'est plus dans la liste (ex. « Autre »), on l'affiche quand même
   const typeOptions = !form.type || PRODUCT_TYPES.includes(form.type)
@@ -79,6 +88,11 @@ export default function ProductModal({ isOpen, onClose, product }) {
     // Le stock et la péremption se gèrent par lot : un code existant ne peut pas être recréé ici
     if (isExistingProduct) {
       showToast('Attention', 'Ce code existe déjà. Pour ajouter du stock, utilisez la page Lots.', 'error');
+      return;
+    }
+
+    if (form.baseId && (!Number.isInteger(Number(form.facteur)) || Number(form.facteur) < 1)) {
+      showToast('Attention', 'Le nombre d\'unités de base doit être un entier d\'au moins 1', 'error');
       return;
     }
 
@@ -248,6 +262,49 @@ export default function ProductModal({ isOpen, onClose, product }) {
           <div className="mt-2 px-3 py-2 bg-emerald-100 text-emerald-700 text-xs rounded-lg font-semibold">
             {formatEmplacement(form)}
           </div>
+        </div>
+
+        {/* STOCK PARTAGÉ : même produit vendu sous un autre conditionnement */}
+        <div className="col-span-2 rounded-lg border border-sky-200 bg-sky-50/60 p-3 space-y-3">
+          <div>
+            <label className="block text-xs font-medium mb-1.5">Partage le stock d'une autre fiche <span className="font-normal text-gray-400">(optionnel)</span></label>
+            <select
+              value={form.baseId}
+              disabled={isBaseOfOthers}
+              onChange={(e) => setForm({ ...form, baseId: e.target.value, facteur: e.target.value ? form.facteur : 1 })}
+              className="w-full h-10 px-3 border border-gray-200 rounded-lg text-xs bg-white disabled:bg-gray-50"
+            >
+              <option value="">— Produit autonome (stock propre) —</option>
+              {baseOptions.map(p => (
+                <option key={p.id} value={p.id}>{p.name} ({p.id})</option>
+              ))}
+            </select>
+            {isBaseOfOthers && (
+              <p className="text-[10px] text-sky-700 mt-1">Cette fiche porte le stock d'autres fiches : elle ne peut pas être liée à une autre.</p>
+            )}
+          </div>
+
+          {form.baseId && (
+            <div>
+              <label className="block text-xs font-medium mb-1.5">
+                1 unité de cette fiche = combien d'unités de « {selectedBase?.name || 'la fiche de base'} » ?
+              </label>
+              <input
+                type="number" min={1} step={1} value={form.facteur}
+                onChange={(e) => setForm({ ...form, facteur: e.target.value === '' ? '' : Math.max(1, Math.round(Number(e.target.value))) })}
+                className="w-40 h-10 px-3 border border-sky-300 bg-white rounded-lg text-xs font-bold"
+              />
+              {isEdit && !product.baseId && Number(product.stock) > 0 && (
+                <p className="text-[11px] text-orange-700 font-semibold mt-1">
+                  Cette fiche a actuellement {product.stock} en stock : à l'enregistrement, il sera transféré sur « {selectedBase?.name || 'la fiche de base'} » ({(Number(product.stock) || 0) * (Number(form.facteur) || 1)} unités), lots compris.
+                </p>
+              )}
+              <p className="text-[10px] text-sky-800 mt-1">
+                Cette fiche n'aura ni stock ni lot propres : son stock = stock de la fiche de base ÷ {form.facteur || 1}.
+                Un achat ou un lot ajouté sur cette fiche augmente automatiquement la fiche de base (× {form.facteur || 1}), et chaque vente de 1 unité retire {form.facteur || 1} unité(s) de la fiche de base (FEFO).
+              </p>
+            </div>
+          )}
         </div>
 
         {/* Le stock et la péremption ne se saisissent plus ici */}

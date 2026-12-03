@@ -19,6 +19,23 @@ const purchaseTva = (p) => {
   return p.tvaRate == null || p.tvaRate === '' || Number.isNaN(n) ? 20 : n;
 };
 
+// Totaux d'un achat : la TVA se calcule ligne par ligne (TVA propre à chaque produit),
+// avec la TVA globale de l'achat pour les anciens achats sans TVA par ligne.
+const purchaseTotals = (p) => {
+  const lines = p.products || [];
+  const sub = lines.reduce((a, x) => a + (x.quantity || 0) * (x.price || 0), 0);
+  const remiseRate = Number(p.remiseRate) || 0;
+  const afterRemise = sub * (1 - remiseRate / 100);
+  const byRate = {};
+  lines.forEach(x => {
+    const rate = x.tva != null && !Number.isNaN(Number(x.tva)) ? Number(x.tva) : purchaseTva(p);
+    const ht = (x.quantity || 0) * (x.price || 0) * (1 - remiseRate / 100);
+    byRate[rate] = (byRate[rate] || 0) + ht * rate / 100;
+  });
+  const tva = Object.values(byRate).reduce((a, b) => a + b, 0);
+  return { sub, afterRemise, tva, totalTTC: afterRemise + tva, byRate };
+};
+
 export default function Achats() {
   const { purchases, deletePurchase } = useData();
   const { showToast } = useToast();
@@ -33,11 +50,7 @@ export default function Achats() {
     (p.supplier || '').toLowerCase().includes(search.toLowerCase())
   );
 
-  const totalAll = purchases.reduce((s, p) => {
-    const sub = (p.products || []).reduce((a, x) => a + (x.quantity || 0) * (x.price || 0), 0);
-    const rem = sub * ((p.remiseRate || 0) / 100);
-    return s + (sub - rem) * (1 + purchaseTva(p) / 100);
-  }, 0);
+  const totalAll = purchases.reduce((s, p) => s + purchaseTotals(p).totalTTC, 0);
 
   const handleDelete = async () => {
     if (!deleteId) return;
@@ -110,12 +123,10 @@ export default function Achats() {
               ) : (
                 filtered.map(p => {
                   const productsList = p.products || [];
-                  const sub = productsList.reduce((a, x) => a + (x.quantity || 0) * (x.price || 0), 0);
-                  const rem = sub * ((p.remiseRate || 0) / 100);
-                  const afterRemise = sub - rem;
-                  const tvaRate = purchaseTva(p);
-                  const tva = afterRemise * (tvaRate / 100);
-                  const totalTTC = afterRemise + tva;
+                  const { sub, totalTTC, byRate } = purchaseTotals(p);
+                  const rates = Object.keys(byRate).map(Number).sort((a, b) => a - b);
+                  const tvaLabel = rates.length <= 1 ? `${rates[0] ?? purchaseTva(p)}%` : 'Mixte';
+                  const tvaTitle = rates.map(r => `TVA ${r}% : ${formatMoney(byRate[r])}`).join(' · ');
                   const cartons = productsList.reduce((a, x) => a + (x.quantity || 0), 0);
 
                   return (
@@ -126,7 +137,7 @@ export default function Achats() {
                       <td className="px-4 py-3"><span className="rounded-full bg-sky-100 px-2 py-1 text-[10px] font-bold text-sky-700">{productsList.length} produit(s)</span></td>
                       <td className="px-4 py-3"><span className="rounded-md bg-violet-100 px-2 py-1 font-bold text-violet-700">{cartons}</span></td>
                       <td className="px-4 py-3">{formatMoney(sub)}</td>
-                      <td className="px-4 py-3"><span className="rounded-md bg-amber-100 px-2 py-1 font-semibold text-amber-800">{tvaRate}%</span></td>
+                      <td className="px-4 py-3"><span title={tvaTitle} className="rounded-md bg-amber-100 px-2 py-1 font-semibold text-amber-800 whitespace-nowrap">{tvaLabel}</span></td>
                       <td className="px-4 py-3 font-bold text-emerald-700">{formatMoney(totalTTC)}</td>
                       <td className="px-4 py-3">
                         <div className="flex items-center gap-1">

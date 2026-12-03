@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, useEffect } from 'react';
+import { createContext, useContext, useState, useEffect, useMemo } from 'react';
 import { supabase } from '../lib/supabase';
 import { useAuth } from './AuthContext';
 import { getSupplierMargins, getSellPrices, getProductsOfSupplier } from '../utils/pricing';
@@ -40,6 +40,8 @@ const mapProductRow = (p) => ({
   allee: p.emplacement?.allee || '',
   etagere: p.emplacement?.etagere || '',
   casier: p.emplacement?.casier || '',
+  baseId: p.produit_base_id || null,            // fiche dont ce produit partage le stock (ex. la pièce)
+  facteur: Math.max(1, Number(p.facteur) || 1),  // 1 unité de cette fiche = facteur unités de la fiche de base
   lots: (p.lots || []).map(l => ({
     id: l.numero_lot,
     expiry: l.date_expiration,
@@ -89,10 +91,34 @@ const mapSaleRow = (s) => ({
 export const stockFromLots = (product) =>
   (product?.lots || []).reduce((s, l) => s + (Number(l.stock) || 0), 0);
 
+// ==========================================
+// STOCK PARTAGÉ ENTRE FICHES (ex. boîte de 100 = 100 pièces)
+// Une fiche liée (baseId) n'a ni stock ni lot propres : on affiche ceux de la fiche de base,
+// divisés par le facteur (arrondi vers le bas). Le reste de l'application lit donc
+// product.stock et product.lots comme avant.
+// ==========================================
+const withDerivedStock = (list) => {
+  const byId = new Map(list.map(p => [p.id, p]));
+  return list.map(p => {
+    if (!p.baseId) return p;
+    const base = byId.get(p.baseId);
+    if (!base) return p;
+    const f = Math.max(1, Number(p.facteur) || 1);
+    return {
+      ...p,
+      derived: true,
+      stock: Math.floor((Number(base.stock) || 0) / f),
+      lots: (base.lots || []).map(l => ({ ...l, stock: Math.floor((Number(l.stock) || 0) / f) }))
+    };
+  });
+};
+
 export function DataProvider({ children }) {
   const { profile } = useAuth();
 
-  const [products, setProducts] = useState([]);
+  // rawProducts = lignes de la base ; products = même liste avec le stock des fiches liées calculé
+  const [rawProducts, setProducts] = useState([]);
+  const products = useMemo(() => withDerivedStock(rawProducts), [rawProducts]);
   const [clients, setClients] = useState([]);
   const [suppliers, setSuppliers] = useState([]);
   const [sales, setSales] = useState([]);
@@ -193,6 +219,7 @@ export function DataProvider({ children }) {
               name: l.produit?.nom,
               quantity: l.quantite,
               price: l.prix_unitaire,
+            tva: l.taux_tva ?? p.taux_tva,
               expiry: l.date_expiration
             }))
           })));
@@ -297,18 +324,28 @@ export function DataProvider({ children }) {
     if (updErr) throw updErr;
   };
 
+  // Une ligne vendue sur une fiche liée (boîte de 100) se prélève sur la fiche de base (pièces)
+  const resolveStockTarget = (productId, qty) => {
+    const prod = rawProducts.find(x => x.id === productId);
+    if (prod?.baseId) {
+      return { id: prod.baseId, qty: qty * Math.max(1, Number(prod.facteur) || 1) };
+    }
+    return { id: productId, qty };
+  };
+
   /**
    * Déduit le stock des lots pour une liste de lignes de vente.
    * Utilise FEFO (First Expired First Out) en commençant par le lot choisi.
    */
   const deductStockForLines = async (lignes) => {
     for (const ligne of lignes) {
-      let remainingQty = ligne.quantite;
+      const target = resolveStockTarget(ligne.produit_id, ligne.quantite);
+      let remainingQty = target.qty;
 
       const { data: lotsDb, error: lotsErr } = await supabase
         .from('lots')
         .select('*')
-        .eq('produit_id', ligne.produit_id)
+        .eq('produit_id', target.id)
         .order('date_expiration', { ascending: true });
       if (lotsErr) throw lotsErr;
 
@@ -343,7 +380,7 @@ export function DataProvider({ children }) {
       }
 
       // Le stock du produit baisse seulement de la quantité prélevée sur les lots
-      await adjustProductStock(ligne.produit_id, -(ligne.quantite - remainingQty));
+      await adjustProductStock(target.id, -(target.qty - remainingQty));
     }
   };
 
@@ -352,6 +389,7 @@ export function DataProvider({ children }) {
    */
   const restoreStockForLines = async (lignes) => {
     for (const ligne of lignes) {
+      const target = resolveStockTarget(ligne.produit_id, ligne.quantite);
       let restored = 0;
       if (ligne.lot_id) {
         const { data: lot } = await supabase
@@ -362,27 +400,27 @@ export function DataProvider({ children }) {
         if (lot) {
           await supabase
             .from('lots')
-            .update({ quantite: (lot.quantite || 0) + ligne.quantite })
+            .update({ quantite: (lot.quantite || 0) + target.qty })
             .eq('id', lot.id);
-          restored = ligne.quantite;
+          restored = target.qty;
         }
       } else {
         const { data: lots } = await supabase
           .from('lots')
           .select('*')
-          .eq('produit_id', ligne.produit_id)
+          .eq('produit_id', target.id)
           .order('date_expiration', { ascending: true });
         if (lots && lots.length > 0) {
           await supabase
             .from('lots')
-            .update({ quantite: (lots[0].quantite || 0) + ligne.quantite })
+            .update({ quantite: (lots[0].quantite || 0) + target.qty })
             .eq('id', lots[0].id);
-          restored = ligne.quantite;
+          restored = target.qty;
         }
       }
 
       // Le stock du produit remonte seulement de la quantité remise dans un lot
-      await adjustProductStock(ligne.produit_id, restored);
+      await adjustProductStock(target.id, restored);
     }
   };
 
@@ -521,6 +559,8 @@ export function DataProvider({ children }) {
             prix_revendeur: data.priceRevendeur,
             prix_remise_5: Number(data.priceDiscount5) > 0 ? Number(data.priceDiscount5) : null,
             prix_remise_10: Number(data.priceDiscount10) > 0 ? Number(data.priceDiscount10) : null,
+            produit_base_id: data.baseId || null,
+            facteur: data.baseId ? Math.max(1, Number(data.facteur) || 1) : 1,
             stock: data.stock,
             emplacement_id: emplacementId
           }])
@@ -550,7 +590,7 @@ export function DataProvider({ children }) {
           }
         }
 
-        const createdProduct = { ...data, id: newDb.id, emplacement_id: emplacementId, lots: initialLots };
+        const createdProduct = { ...data, id: newDb.id, emplacement_id: emplacementId, lots: initialLots, baseId: data.baseId || null, facteur: data.baseId ? Math.max(1, Number(data.facteur) || 1) : 1 };
         setProducts(prev => [...prev, createdProduct]);
 
         logJournal('Produit', 'Nouveau produit', data.name);
@@ -622,9 +662,36 @@ export function DataProvider({ children }) {
     return { created, skipped };
   };
 
+  // Met à jour seulement la TVA d'un produit (utilisé par le formulaire d'achat)
+  const updateProductTva = async (id, tva) => {
+    const rate = Number(tva);
+    const { error } = await supabase.from('produits').update({ tva: rate }).eq('id', id);
+    if (error) throw error;
+    setProducts(prev => prev.map(p => (p.id === id ? { ...p, tva: rate } : p)));
+    logJournal('Produit', 'TVA du produit modifiée', `${id} → ${rate} %`);
+  };
+
   const updateProduct = async (id, data) => {
     try {
       const emplacementId = await getOrCreateLocation(data.rayon, data.allee, data.etagere, data.casier);
+
+      // Lien de stock partagé (ex. boîte de 100 → pièce) : contrôles, puis transfert du stock existant
+      const old = rawProducts.find(p => p.id === id);
+      const oldBase = old?.baseId || null;
+      const newBase = data.baseId || null;
+      let transfer = null;
+      if (oldBase && newBase && newBase !== oldBase) {
+        throw new Error('Retirez d\'abord le lien actuel (« Produit autonome ») avant de choisir une autre fiche de base.');
+      }
+      if (!oldBase && newBase) {
+        const base = rawProducts.find(p => p.id === newBase);
+        if (!base) throw new Error('Fiche de base introuvable.');
+        if (newBase === id) throw new Error('Une fiche ne peut pas partager son propre stock.');
+        if (base.baseId) throw new Error('La fiche de base choisie est déjà liée à une autre fiche.');
+        if (rawProducts.some(p => p.baseId === id)) throw new Error('Cette fiche porte déjà le stock d\'autres fiches : elle ne peut pas être liée.');
+        transfer = { baseId: newBase, f: Math.max(1, Number(data.facteur) || 1) };
+      }
+
       const { error } = await supabase
         .from('produits')
         .update({
@@ -639,10 +706,33 @@ export function DataProvider({ children }) {
           prix_revendeur: data.priceRevendeur,
           prix_remise_5: Number(data.priceDiscount5) > 0 ? Number(data.priceDiscount5) : null,
           prix_remise_10: Number(data.priceDiscount10) > 0 ? Number(data.priceDiscount10) : null,
+          produit_base_id: data.baseId || null,
+          facteur: data.baseId ? Math.max(1, Number(data.facteur) || 1) : 1,
           emplacement_id: emplacementId
         })
         .eq('id', id);
       if (error) throw error;
+
+      if (transfer) {
+        // Le stock et les lots propres de la fiche passent sur la fiche de base (× facteur)
+        const { data: cur } = await supabase.from('produits').select('stock').eq('id', id).maybeSingle();
+        const ownStock = Number(cur?.stock) || 0;
+        const { data: ownLots, error: lotsErr } = await supabase.from('lots').select('id, quantite').eq('produit_id', id);
+        if (lotsErr) throw lotsErr;
+        for (const l of ownLots || []) {
+          const { error: moveErr } = await supabase
+            .from('lots')
+            .update({ produit_id: transfer.baseId, quantite: (Number(l.quantite) || 0) * transfer.f })
+            .eq('id', l.id);
+          if (moveErr) throw moveErr;
+        }
+        if (ownStock > 0) await adjustProductStock(transfer.baseId, ownStock * transfer.f);
+        await supabase.from('produits').update({ stock: 0 }).eq('id', id);
+        await reloadProducts();
+        logJournal('Produit', 'Stock partagé', `${data.name} lié à ${transfer.baseId} (× ${transfer.f})`);
+        return;
+      }
+
       setProducts(prev => prev.map(p =>
         p.id === id ? { ...p, ...data, emplacement_id: emplacementId } : p
       ));
@@ -704,16 +794,21 @@ export function DataProvider({ children }) {
       }])
       .select()
       .single();
-    if (!error && newDb) {
-      setClients(prev => [...prev, {
-        ...data,
-        id: newDb.id,
-        status: 'Actif',
-        name: data.name,
-        creditDays
-      }]);
-      logJournal('Client', 'Nouveau client', data.name);
+    if (error) {
+      console.error('Erreur addClient:', error);
+      throw error;
     }
+    if (!newDb) return null;
+    const created = {
+      ...data,
+      id: newDb.id,
+      status: 'Actif',
+      name: data.name,
+      creditDays
+    };
+    setClients(prev => [...prev, created]);
+    logJournal('Client', 'Nouveau client', data.name);
+    return created;
   };
 
   const updateClient = async (id, data) => {
@@ -1003,10 +1098,25 @@ export function DataProvider({ children }) {
     }
     if (newDb) {
       setInventories(prev => [newDb, ...prev]);
-      await supabase.from('produits').update({ stock: data.physical }).eq('id', data.productId);
-      setProducts(prev => prev.map(p =>
-        p.id === data.productId ? { ...p, stock: data.physical } : p
-      ));
+      const invProd = rawProducts.find(p => p.id === data.productId);
+      if (invProd?.baseId) {
+        // Fiche liée (ex. boîte de 100) : la quantité comptée est en boîtes, le stock réel est sur la fiche de base.
+        // Nouveau stock de base = boîtes comptées × facteur, en gardant les unités isolées (reste de la division).
+        const f = Math.max(1, Number(invProd.facteur) || 1);
+        const { data: baseRow } = await supabase.from('produits').select('stock').eq('id', invProd.baseId).maybeSingle();
+        const remainder = (Number(baseRow?.stock) || 0) % f;
+        const newBaseStock = (Number(data.physical) || 0) * f + remainder;
+        const { error: baseErr } = await supabase.from('produits').update({ stock: newBaseStock }).eq('id', invProd.baseId);
+        if (baseErr) throw baseErr;
+        setProducts(prev => prev.map(p =>
+          p.id === invProd.baseId ? { ...p, stock: newBaseStock } : p
+        ));
+      } else {
+        await supabase.from('produits').update({ stock: data.physical }).eq('id', data.productId);
+        setProducts(prev => prev.map(p =>
+          p.id === data.productId ? { ...p, stock: data.physical } : p
+        ));
+      }
       logJournal('Inventaire', 'Nouvel inventaire', `${data.reference} — ${data.physical} ctn`);
       return newDb;
     }
@@ -1237,12 +1347,19 @@ export function DataProvider({ children }) {
       throw achatErr;
     }
 
-    const lignes = purchaseData.products.map(p => ({
-      achat_id: achatDb.id,
-      produit_id: p.productId,
-      quantite: p.quantity,
-      prix_unitaire: p.price
-    }));
+    // Achat sur une fiche liée (ex. 5 boîtes de 100) : le stock entre sur la fiche de base (500 pièces),
+    // au prix unitaire de base, pour que le total de la ligne reste identique.
+    const lignes = purchaseData.products.map(p => {
+      const prod = rawProducts.find(x => x.id === p.productId);
+      const f = prod?.baseId ? Math.max(1, Number(prod.facteur) || 1) : 1;
+      return {
+        achat_id: achatDb.id,
+        produit_id: prod?.baseId || p.productId,
+        quantite: p.quantity * f,
+        prix_unitaire: f > 1 ? Math.round((p.price / f) * 100) / 100 : p.price,
+        taux_tva: p.tva ?? purchaseData.tvaRate      // TVA propre à chaque ligne
+      };
+    });
     const { error: lignesErr } = await supabase.from('lignes_achat').insert(lignes);
     if (lignesErr) {
       console.error(lignesErr);
@@ -1269,6 +1386,7 @@ export function DataProvider({ children }) {
           name: l.produit?.nom,
           quantity: l.quantite,
           price: l.prix_unitaire,
+            tva: l.taux_tva ?? p.taux_tva,
           expiry: l.date_expiration
         }))
       })));
@@ -1303,7 +1421,7 @@ export function DataProvider({ children }) {
     <DataContext.Provider value={{
       products, clients, suppliers, sales, purchases, journal,
       locations, settings, loading, inventories,
-      addProduct, updateProduct, deleteProduct,
+      addProduct, updateProduct, updateProductTva, deleteProduct,
       addClient, updateClient, deleteClient,
       addSupplier, updateSupplier, deleteSupplier, updateProductPrices, addProductsBulk,
       addLocation, updateLocation, deleteLocation,

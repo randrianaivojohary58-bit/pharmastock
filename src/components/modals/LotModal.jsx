@@ -180,12 +180,25 @@ export default function LotModal({ isOpen, onClose, productId, lotId, defaultPro
     }
 
     try {
+      // Fiche liée (ex. boîte de 100) : le lot est enregistré sur la fiche de base, en unités de base
+      const isLinked = !!selectedProduct?.baseId;
+      const f = isLinked ? Math.max(1, Number(selectedProduct.facteur) || 1) : 1;
+      const targetId = isLinked ? selectedProduct.baseId : form.productId;
+      const payload = { ...form, productId: targetId, quantity: qty * f };
+
       if (isEdit) {
-        await updateLot(productId, lotId, form);
+        if (isLinked) {
+          const baseLot = products.find(p => p.id === targetId)?.lots?.find(l => l.id === lotId);
+          if (baseLot && (Number(baseLot.stock) || 0) % f !== 0) {
+            showToast('Attention', 'Ce lot contient des unités isolées : modifiez-le depuis la fiche de base.', 'error');
+            return;
+          }
+        }
+        await updateLot(isLinked ? targetId : productId, lotId, payload);
         showToast('Succès', 'Lot modifié');
       } else {
-        await addLot(form);
-        showToast('Succès', 'Lot ajouté');
+        await addLot(payload);
+        showToast('Succès', isLinked ? `Lot ajouté (${qty * f} unités sur « ${products.find(p => p.id === targetId)?.name} »)` : 'Lot ajouté');
       }
       onClose();
     } catch (err) {

@@ -116,6 +116,10 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
       .reduce((sum, p) => sum + (p.quantity || 0), 0);
   };
 
+  // Le formulaire n'est (ré)initialisé qu'à l'ouverture ou au changement de vente,
+  // et une seule fois quand le catalogue est chargé : ajouter un client ne vide plus les lignes.
+  const productsReady = products.length > 0;
+
   useEffect(() => {
     if (sale) {
       let savedCreditDays = sale.creditDays;
@@ -176,7 +180,8 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
     }
     setShowNewClient(false);
     setNewClient({ name: '', type: 'Revendeur', phone: '', fidele: false, creditDays: CREDIT_DAYS });
-  }, [sale, isOpen, products, isMagasinier, startAsCredit]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sale, isOpen, productsReady, isMagasinier, startAsCredit]);
 
   // Recalcule les prix quand le client change (tier par défaut + prix)
   useEffect(() => {
@@ -433,14 +438,15 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
     }
     setCreatingClient(true);
     try {
-      await addClient({
+      const created = await addClient({
         name, type: newClient.type,
         phone: newClient.phone.trim(),
         address: '', email: '', nif: '',
         fidele: newClient.fidele,
         creditDays: newClient.fidele ? Number(newClient.creditDays) || CREDIT_DAYS : CREDIT_DAYS
       });
-      setForm(prev => ({ ...prev, client: `${name} (${newClient.type})` }));
+      // Le client apparaît tout de suite dans le champ ; les lignes déjà saisies sont conservées
+      setForm(prev => ({ ...prev, client: `${created?.name || name} (${created?.type || newClient.type})` }));
       setShowNewClient(false);
       setNewClient({ name: '', type: 'Revendeur', phone: '', fidele: false, creditDays: CREDIT_DAYS });
       showToast('Succès', `Client « ${name} » créé et sélectionné`);
@@ -697,110 +703,7 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
                 {form.client}
               </div>
             </div>
-          ) : (
-            <div>
-              <div className="flex items-center justify-between mb-2">
-                <label className="block text-xs font-medium">Client *</label>
-                <button
-                  type="button"
-                  onClick={() => setShowNewClient(v => !v)}
-                  className="text-[11px] font-semibold text-emerald-700 hover:text-emerald-800 flex items-center gap-1"
-                >
-                  {showNewClient ? <><X className="w-3 h-3" /> Annuler</> : <><Plus className="w-3 h-3" /> Nouveau client</>}
-                </button>
-              </div>
-              <input
-                list="sale-clients"
-                value={form.client}
-                onChange={(e) => setForm({ ...form, client: e.target.value })}
-                placeholder="Rechercher ou sélectionner un client..."
-                autoComplete="off"
-                className={`w-full h-10 px-3 border rounded-lg text-xs ${
-                  form.client && !selectedClient ? 'border-red-300 bg-red-50' : 'border-gray-200'
-                }`}
-              />
-              <datalist id="sale-clients">
-                {clientOptions.map(name => <option key={name} value={name} />)}
-              </datalist>
-              {form.client && !selectedClient && (
-                <div className="mt-1 text-[10px] text-red-600">Choisissez un client dans la liste.</div>
-              )}
-
-              {showNewClient && (
-                <div className="mt-2 rounded-lg border border-emerald-200 bg-emerald-50/60 p-3 space-y-2">
-                  <p className="text-[11px] font-semibold text-emerald-800">Créer un nouveau client</p>
-                  <input
-                    value={newClient.name}
-                    onChange={(e) => setNewClient(n => ({ ...n, name: e.target.value }))}
-                    placeholder="Nom du client *"
-                    className="w-full h-9 px-3 border border-emerald-200 rounded-lg text-xs"
-                  />
-                  <div className="grid grid-cols-2 gap-2">
-                    <select
-                      value={newClient.type}
-                      onChange={(e) => setNewClient(n => ({ ...n, type: e.target.value }))}
-                      className="h-9 px-2 border border-emerald-200 rounded-lg text-xs"
-                    >
-                      {CLIENT_TYPES.map(t => <option key={t}>{t}</option>)}
-                    </select>
-                    <input
-                      value={newClient.phone}
-                      onChange={(e) => setNewClient(n => ({ ...n, phone: e.target.value }))}
-                      placeholder="Téléphone"
-                      className="h-9 px-3 border border-emerald-200 rounded-lg text-xs"
-                    />
-                  </div>
-                  <label className="flex items-center gap-2 text-[11px] text-gray-700">
-                    <input
-                      type="checkbox"
-                      checked={newClient.fidele}
-                      onChange={(e) => setNewClient(n => ({ ...n, fidele: e.target.checked }))}
-                      className="w-4 h-4 accent-emerald-600"
-                    />
-                    Client fidèle
-                  </label>
-                  {newClient.fidele && (
-                    <div className="flex items-center gap-2 text-[11px]">
-                      <label className="text-gray-700">Délai de crédit</label>
-                      <input
-                        type="number"
-                        min={1}
-                        max={365}
-                        value={newClient.creditDays ?? CREDIT_DAYS}
-                        onChange={(e) => setNewClient(n => ({ ...n, creditDays: Number(e.target.value) || CREDIT_DAYS }))}
-                        className="w-20 h-8 px-2 border border-emerald-200 rounded-lg text-xs text-center font-bold bg-white"
-                      />
-                      <span className="text-gray-600">jours</span>
-                    </div>
-                  )}
-                  <div className="flex justify-end gap-2 pt-1">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowNewClient(false);
-                        setNewClient({ name: '', type: 'Revendeur', phone: '', fidele: false, creditDays: CREDIT_DAYS });
-                      }}
-                      className="px-3 py-1.5 border border-gray-200 rounded-lg text-[11px]"
-                    >
-                      Annuler
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleCreateClient}
-                      disabled={creatingClient || !newClient.name.trim()}
-                      className={`px-3 py-1.5 rounded-lg text-[11px] font-semibold text-white ${
-                        creatingClient || !newClient.name.trim()
-                          ? 'bg-gray-300 cursor-not-allowed'
-                          : 'bg-emerald-600 hover:bg-emerald-700'
-                      }`}
-                    >
-                      {creatingClient ? 'Création…' : 'Créer et sélectionner'}
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
+          ) : null}
 
           <div>
             <label className="block text-xs font-medium mb-2">Date vente *</label>
@@ -860,6 +763,28 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
                   className="w-full h-10 px-3 border border-gray-200 rounded-lg text-xs font-bold text-emerald-700 focus:ring-2 focus:ring-emerald-500 outline-none"
                   autoFocus
                 />
+
+                {/* Reste à payer affiché sous le montant, avec un raccourci pour tout solder */}
+                <div className="mt-1.5 flex items-center justify-between gap-2">
+                  <span className={`text-[11px] font-bold ${rest > 0.5 ? 'text-orange-600' : 'text-emerald-700'}`}>
+                    {rest > 0.5 ? `Reste à payer : ${formatMoney(rest)}` : 'Entièrement payé'}
+                  </span>
+                  {rest > 0.5 && (
+                    <button
+                      type="button"
+                      onClick={() => { setReceived(''); setForm(f => ({ ...f, paid: totalTTC })); }}
+                      className="px-2 py-1 bg-emerald-600 text-white rounded-md text-[10px] font-bold hover:bg-emerald-700 whitespace-nowrap"
+                      title="Mettre le montant payé au total de la facture"
+                    >
+                      Payer le reste
+                    </button>
+                  )}
+                </div>
+                {alreadyPaid > 0 && (
+                  <p className="mt-1 text-[10px] text-gray-500">
+                    Déjà payé avant : <strong>{formatMoney(alreadyPaid)}</strong> — ce champ est le <strong>total cumulé</strong> payé par le client.
+                  </p>
+                )}
               </div>
 
               {form.payment === 'Espèces' && (
@@ -975,7 +900,7 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
           <div className="flex justify-between items-center mb-3">
             <h4 className="text-xs font-bold">Produits</h4>
             {!isCaisseMode && (
-              <button onClick={addLine} className="text-xs text-emerald-600 font-semibold hover:underline">+ Ajouter</button>
+              <button onClick={addLine} className="text-xs text-emerald-600 font-semibold hover:underline">+ Ajouter ligne</button>
             )}
           </div>
           <div className="space-y-3">
@@ -1179,6 +1104,42 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
                       </div>
                     )}
 
+                    {/* Reste de stock sur chaque lot après cette vente */}
+                    {product && info.hasLots && (() => {
+                      const takenByLot = Object.fromEntries(info.fefoPlan.map(pl => [pl.lotId, pl.qty]));
+                      const rows = (product.lots || [])
+                        .filter(l => l.stock > 0)
+                        .sort((a, b) => new Date(a.expiry) - new Date(b.expiry));
+                      const totalTaken = info.fefoPlan.reduce((sum, pl) => sum + pl.qty, 0);
+                      return (
+                        <div className="mt-1.5 rounded-md border border-emerald-200 bg-emerald-50 px-2 py-1.5 text-[10px] text-emerald-900 space-y-0.5">
+                          <div className="font-bold">Reste de stock après cette vente :</div>
+                          {rows.map(l => {
+                            const taken = takenByLot[l.id] || 0;
+                            const reste = l.stock - taken;
+                            return (
+                              <div key={l.id} className="flex items-center justify-between gap-2">
+                                <span className="truncate">
+                                  {l.id}
+                                  {l.expiry && <span className="text-emerald-700"> · {formatDate(l.expiry)}</span>}
+                                </span>
+                                <span className="whitespace-nowrap">
+                                  {l.stock}<span className={taken > 0 ? 'text-orange-600' : 'text-gray-400'}> − {taken}</span> ={' '}
+                                  <strong className={reste === 0 ? 'text-red-600' : 'text-emerald-800'}>{reste} ctn</strong>
+                                </span>
+                              </div>
+                            );
+                          })}
+                          {rows.length > 1 && (
+                            <div className="flex items-center justify-between gap-2 border-t border-emerald-200 pt-0.5 font-bold">
+                              <span>Total des lots</span>
+                              <span>{info.lotsTotal} − {totalTaken} = {Math.max(info.lotsTotal - totalTaken, 0)} ctn</span>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
+
                     {product && info.fefoMissing > 0 && (
                       <div className="mt-1.5 px-2 py-1 rounded-md bg-red-50 border border-red-200 text-[10px] text-red-700 font-bold">
                         ⚠ Il manque {info.fefoMissing} ctn : stock total {info.lotsTotal} ctn.
@@ -1293,6 +1254,114 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
           <div className="bg-red-50 border border-red-200 text-red-700 text-xs p-3 rounded-xl flex gap-2 items-center">
             <AlertCircle className="w-4 h-4 shrink-0" />
             <span>Une ou plusieurs quantités dépassent le stock total disponible du produit. Corrigez-les avant d'enregistrer.</span>
+          </div>
+        )}
+
+        {/* Client : dernier champ à remplir (les prix se recalculent selon le type du client) */}
+        {!isCaisseMode && (
+          <div className="max-w-xl">
+            <div>
+              <div className="flex items-center justify-between mb-2">
+                <label className="block text-xs font-medium">Client *</label>
+                <button
+                  type="button"
+                  onClick={() => setShowNewClient(v => !v)}
+                  className="text-[11px] font-semibold text-emerald-700 hover:text-emerald-800 flex items-center gap-1"
+                >
+                  {showNewClient ? <><X className="w-3 h-3" /> Annuler</> : <><Plus className="w-3 h-3" /> Nouveau client</>}
+                </button>
+              </div>
+              <input
+                list="sale-clients"
+                value={form.client}
+                onChange={(e) => setForm({ ...form, client: e.target.value })}
+                placeholder="Rechercher ou sélectionner un client..."
+                autoComplete="off"
+                className={`w-full h-10 px-3 border rounded-lg text-xs ${
+                  form.client && !selectedClient ? 'border-red-300 bg-red-50' : 'border-gray-200'
+                }`}
+              />
+              <datalist id="sale-clients">
+                {clientOptions.map(name => <option key={name} value={name} />)}
+              </datalist>
+              {form.client && !selectedClient && (
+                <div className="mt-1 text-[10px] text-red-600">Choisissez un client dans la liste.</div>
+              )}
+
+              {showNewClient && (
+                <div className="mt-2 rounded-lg border border-emerald-200 bg-emerald-50/60 p-3 space-y-2">
+                  <p className="text-[11px] font-semibold text-emerald-800">Créer un nouveau client</p>
+                  <input
+                    value={newClient.name}
+                    onChange={(e) => setNewClient(n => ({ ...n, name: e.target.value }))}
+                    placeholder="Nom du client *"
+                    className="w-full h-9 px-3 border border-emerald-200 rounded-lg text-xs"
+                  />
+                  <div className="grid grid-cols-2 gap-2">
+                    <select
+                      value={newClient.type}
+                      onChange={(e) => setNewClient(n => ({ ...n, type: e.target.value }))}
+                      className="h-9 px-2 border border-emerald-200 rounded-lg text-xs"
+                    >
+                      {CLIENT_TYPES.map(t => <option key={t}>{t}</option>)}
+                    </select>
+                    <input
+                      value={newClient.phone}
+                      onChange={(e) => setNewClient(n => ({ ...n, phone: e.target.value }))}
+                      placeholder="Téléphone"
+                      className="h-9 px-3 border border-emerald-200 rounded-lg text-xs"
+                    />
+                  </div>
+                  <label className="flex items-center gap-2 text-[11px] text-gray-700">
+                    <input
+                      type="checkbox"
+                      checked={newClient.fidele}
+                      onChange={(e) => setNewClient(n => ({ ...n, fidele: e.target.checked }))}
+                      className="w-4 h-4 accent-emerald-600"
+                    />
+                    Client fidèle
+                  </label>
+                  {newClient.fidele && (
+                    <div className="flex items-center gap-2 text-[11px]">
+                      <label className="text-gray-700">Délai de crédit</label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={365}
+                        value={newClient.creditDays ?? CREDIT_DAYS}
+                        onChange={(e) => setNewClient(n => ({ ...n, creditDays: Number(e.target.value) || CREDIT_DAYS }))}
+                        className="w-20 h-8 px-2 border border-emerald-200 rounded-lg text-xs text-center font-bold bg-white"
+                      />
+                      <span className="text-gray-600">jours</span>
+                    </div>
+                  )}
+                  <div className="flex justify-end gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowNewClient(false);
+                        setNewClient({ name: '', type: 'Revendeur', phone: '', fidele: false, creditDays: CREDIT_DAYS });
+                      }}
+                      className="px-3 py-1.5 border border-gray-200 rounded-lg text-[11px]"
+                    >
+                      Annuler
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleCreateClient}
+                      disabled={creatingClient || !newClient.name.trim()}
+                      className={`px-3 py-1.5 rounded-lg text-[11px] font-semibold text-white ${
+                        creatingClient || !newClient.name.trim()
+                          ? 'bg-gray-300 cursor-not-allowed'
+                          : 'bg-emerald-600 hover:bg-emerald-700'
+                      }`}
+                    >
+                      {creatingClient ? 'Création…' : 'Créer et sélectionner'}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
         )}
 
