@@ -12,6 +12,22 @@ const todayISO = () => {
   return `${yyyy}-${mm}-${dd}`;
 };
 
+// N° de lot automatique : L + AAMMJJ + numéro d'ordre du jour (ex. L261203-001), unique parmi tous les lots
+const generateLotNumber = (products) => {
+  const d = new Date();
+  const prefix = `L${String(d.getFullYear()).slice(-2)}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
+  const used = new Set(
+    (products || []).flatMap(p => (p.lots || []).map(l => String(l.id).toLowerCase()))
+  );
+  let n = 1;
+  let candidate;
+  do {
+    candidate = `${prefix}-${String(n).padStart(3, '0')}`;
+    n += 1;
+  } while (used.has(candidate.toLowerCase()));
+  return candidate;
+};
+
 export default function LotModal({ isOpen, onClose, productId, lotId, defaultProductId }) {
   const { products, addLot, updateLot } = useData();
   const { showToast } = useToast();
@@ -50,13 +66,13 @@ export default function LotModal({ isOpen, onClose, productId, lotId, defaultPro
         setForm({
           productId: preset.id,
           productLabel: productLabelOf(preset),
-          lotNumber: '',
+          lotNumber: generateLotNumber(products),
           quantity: Math.max((preset.stock || 0) - presetLots, 0),
           expiry: '',
           promoRate: 0
         });
       } else {
-        setForm({ productId: '', productLabel: '', lotNumber: '', quantity: 0, expiry: '', promoRate: 0 });
+        setForm({ productId: '', productLabel: '', lotNumber: generateLotNumber(products), quantity: 0, expiry: '', promoRate: 0 });
       }
     }
   }, [isOpen, productId, lotId, defaultProductId, products]);
@@ -327,9 +343,24 @@ export default function LotModal({ isOpen, onClose, productId, lotId, defaultPro
 
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <label className="block text-xs font-medium mb-1.5">N° de lot *</label>
-            <input value={form.lotNumber} onChange={(e) => setForm({ ...form, lotNumber: e.target.value })}
-              className="w-full h-10 px-3 border border-gray-200 rounded-lg text-xs" />
+            <label className="block text-xs font-medium mb-1.5">
+              N° de lot *{' '}
+              {!isEdit && <span className="font-normal text-gray-400">(automatique, modifiable)</span>}
+            </label>
+            <div className="flex gap-2">
+              <input value={form.lotNumber} onChange={(e) => setForm({ ...form, lotNumber: e.target.value })}
+                className="w-full h-10 px-3 border border-gray-200 rounded-lg text-xs font-mono" />
+              {!isEdit && (
+                <button
+                  type="button"
+                  title="Générer un nouveau numéro"
+                  onClick={() => setForm(f => ({ ...f, lotNumber: generateLotNumber(products) }))}
+                  className="h-10 px-3 border border-gray-200 rounded-lg text-xs hover:bg-gray-50 shrink-0"
+                >
+                  ↻
+                </button>
+              )}
+            </div>
           </div>
           <div>
             <label className="block text-xs font-medium mb-1.5">

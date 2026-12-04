@@ -4,10 +4,11 @@ import PageHeader from '../components/common/PageHeader';
 import SaleModal from '../components/modals/SaleModal';
 import InvoiceModal from '../components/modals/InvoiceModal';
 import TicketModal from '../components/modals/TicketModal';
-import { Receipt, FileText, Search, Star } from 'lucide-react';
+import { Receipt, FileText, Star } from 'lucide-react';
 import { formatMoney } from '../utils/format';
 import { formatDate } from '../utils/dates';
 import { saleTotal, saleRest, isOverdue, CREDIT_DAYS } from '../utils/salesStats';
+import SearchBox from '../components/common/SearchBox';
 
 const TABS = [
   { id: 'pending', label: 'À encaisser' },
@@ -165,17 +166,7 @@ export default function Caisse() {
           ))}
         </div>
 
-        <div className="flex gap-2">
-          <div className="relative">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-emerald-500" />
-            <input
-              type="text"
-              placeholder="Rechercher (facture, client...)"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="h-10 pl-9 pr-3 w-full sm:w-72 bg-white border border-emerald-200 rounded-lg text-xs outline-none focus:ring-2 focus:ring-emerald-500"
-            />
-          </div>
+        <SearchBox value={search} onSearch={setSearch} placeholder="Rechercher (facture, client...)" className="" widthClass="sm:w-72">
           <select
             value={periodFilter}
             onChange={(e) => setPeriodFilter(e.target.value)}
@@ -183,7 +174,7 @@ export default function Caisse() {
           >
             {PERIODS.map(p => <option key={p.id} value={p.id}>{p.label}</option>)}
           </select>
-        </div>
+        </SearchBox>
       </div>
 
       <div className="bg-white rounded-2xl border border-emerald-100 shadow-sm overflow-hidden">

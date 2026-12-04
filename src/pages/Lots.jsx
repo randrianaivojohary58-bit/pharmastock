@@ -4,7 +4,7 @@ import { useData } from '../context/DataContext';
 import { useToast } from '../context/ToastContext';
 import { friendlyDeleteError } from '../utils/Errors';
 import PageHeader from '../components/common/PageHeader';
-import SearchBar from '../components/common/SearchBar';
+import SearchBox from '../components/common/SearchBox';
 import LotModal from '../components/modals/LotModal';
 import ConfirmModal from '../components/common/ConfirmModal';
 import { formatDate, expiryStatus } from '../utils/dates';
@@ -19,7 +19,7 @@ export default function Lots() {
   const [deleteInfo, setDeleteInfo] = useState(null);
 
   const allLots = [];
-  products.forEach(p => {
+  products.filter(p => !p.baseId).forEach(p => {
     (p.lots || []).filter(l => l.stock > 0).forEach((lot, i) => {
       allLots.push({ product: p, lot, fefoRank: i + 1 });
     });
@@ -37,6 +37,7 @@ export default function Lots() {
   // Produits trouvés mais sans lot en stock (sinon ils sont invisibles dans la liste)
   const productsWithoutLot = q
     ? products.filter(p =>
+        !p.baseId &&
         !(p.lots || []).some(l => l.stock > 0) &&
         matches(p.name, p.id, p.dci, p.barcode)
       )
@@ -67,24 +68,22 @@ export default function Lots() {
         }
       />
 
-      <div className="mb-4">
-        <SearchBar value={search} onChange={setSearch} placeholder="Rechercher un lot..." />
-      </div>
+      <SearchBox value={search} onSearch={setSearch} placeholder="Rechercher un lot..." />
 
       <div className="bg-white rounded-2xl border border-emerald-100 shadow-sm overflow-hidden">
-        <div className="overflow-x-auto">
+        <div className="overflow-auto max-h-[70vh]">
           <table className="w-full text-xs">
-            <thead className="bg-emerald-600">
+            <thead>
               <tr>
-                <th className="px-4 py-3 text-left font-bold text-white">Lot</th>
-                <th className="px-4 py-3 text-left font-bold text-white">Produit</th>
-                <th className="px-4 py-3 text-left font-bold text-white">Emplacement</th>
-                <th className="px-4 py-3 text-left font-bold text-white">Quantité</th>
-                <th className="px-4 py-3 text-left font-bold text-white">Expiration</th>
+                <th className="sticky top-0 z-10 bg-emerald-600 px-4 py-3 text-left font-bold text-white">Lot</th>
+                <th className="sticky top-0 z-10 bg-emerald-600 px-4 py-3 text-left font-bold text-white">Produit</th>
+                <th className="sticky top-0 z-10 bg-emerald-600 px-4 py-3 text-left font-bold text-white">Emplacement</th>
+                <th className="sticky top-0 z-10 bg-emerald-600 px-4 py-3 text-left font-bold text-white">Quantité</th>
+                <th className="sticky top-0 z-10 bg-emerald-600 px-4 py-3 text-left font-bold text-white">Expiration</th>
                 {/* 👇 NOUVELLE COLONNE JOURS RESTANTS */}
-                <th className="px-4 py-3 text-left font-bold text-white">Jours restants</th>
-                <th className="px-4 py-3 text-left font-bold text-white">Statut</th>
-                <th className="px-4 py-3 text-center font-bold text-white">Actions</th>
+                <th className="sticky top-0 z-10 bg-emerald-600 px-4 py-3 text-left font-bold text-white">Jours restants</th>
+                <th className="sticky top-0 z-10 bg-emerald-600 px-4 py-3 text-left font-bold text-white">Statut</th>
+                <th className="sticky top-0 z-10 bg-emerald-600 px-4 py-3 text-center font-bold text-white">Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -105,7 +104,15 @@ export default function Lots() {
                     </td>
                     <td className="px-4 py-3"><strong className="text-gray-800">{product.name}</strong></td>
                     <td className="px-4 py-3 font-medium text-sky-800">{formatEmplacement(product)}</td>
-                    <td className="px-4 py-3"><span className="rounded-md bg-violet-100 px-2 py-1 font-bold text-violet-700">{lot.stock} ctn</span></td>
+                    <td className="px-4 py-3">
+                      <span className="rounded-md bg-violet-100 px-2 py-1 font-bold text-violet-700">{lot.stock} ctn</span>
+                      {products.filter(c => c.baseId === product.id).map(c => (
+                        <div key={c.id} className="mt-1 text-[10px] text-gray-500">
+                          = {Math.floor(lot.stock / (c.facteur || 1))} × {c.name}
+                          {lot.stock % (c.facteur || 1) > 0 && ` + ${lot.stock % (c.facteur || 1)}`}
+                        </div>
+                      ))}
+                    </td>
                     <td className={`px-4 py-3 ${st.color}`}>{formatDate(lot.expiry)}</td>
                     {/* 👇 NOUVELLE VALEUR JOURS RESTANTS */}
                     <td className="px-4 py-3">

@@ -4,7 +4,7 @@ import { useData } from '../context/DataContext';
 import { useToast } from '../context/ToastContext';
 import { friendlyDeleteError } from '../utils/Errors';
 import PageHeader from '../components/common/PageHeader';
-import SearchBar from '../components/common/SearchBar';
+import SearchBox from '../components/common/SearchBox';
 import ProductModal from '../components/modals/ProductModal';
 import ImportProductsModal from '../components/modals/ImportProductsModal';
 import LotModal from '../components/modals/LotModal';
@@ -92,12 +92,7 @@ export default function Produits() {
         }
       />
 
-      <div className="flex gap-3 mb-4">
-        <SearchBar
-          value={search}
-          onChange={setSearch}
-          placeholder="Rechercher un produit..."
-        />
+      <SearchBox value={search} onSearch={setSearch} placeholder="Rechercher un produit...">
         <select
           value={filterType}
           onChange={(e) => setFilterType(e.target.value)}
@@ -106,7 +101,7 @@ export default function Produits() {
           <option value="">Tous les types</option>
           {PRODUCT_TYPES.map(t => <option key={t}>{t}</option>)}
         </select>
-      </div>
+      </SearchBox>
 
       <div className="bg-white rounded-2xl border border-emerald-100 shadow-sm overflow-hidden">
         <div className="overflow-x-auto">

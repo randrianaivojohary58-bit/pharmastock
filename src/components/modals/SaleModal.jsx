@@ -107,14 +107,9 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
     !isFidele ? 'Le paiement à crédit est réservé aux clients fidèles.' :
     overdueSales.length > 0 ? `Ce client a ${overdueSales.length} facture(s) en retard de paiement.` : '';
 
-  const getReservedQty = (productId) => {
-    if (!sales) return 0;
-    return sales
-      .filter(s => s.status === 'En attente' && !s.stockDeduit && s.id !== sale?.id)
-      .flatMap(s => s.products || [])
-      .filter(p => p.productId === productId)
-      .reduce((sum, p) => sum + (p.quantity || 0), 0);
-  };
+  // Une proforma ne bloque pas le stock : seul le stock réel (lots) compte.
+  // Le stock n'est retiré qu'à la validation par le caissier ; si un autre client a pris
+  // le produit entre-temps, la proforma est signalée « stock insuffisant » et doit être modifiée.
 
   // Le formulaire n'est (ré)initialisé qu'à l'ouverture ou au changement de vente,
   // et une seule fois quand le catalogue est chargé : ajouter un client ne vide plus les lignes.
@@ -300,8 +295,8 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
     const availableLots = product.lots?.filter(l => l.stock > 0) || [];
     const hasLots = availableLots.length > 0;
 
-    const reserved = getReservedQty(line.productId);
-    const available = Math.max(stock - reserved, 0);
+    const reserved = 0;               // plus de réservation par les proformas
+    const available = stock;
 
     const { plan: fefoPlan, missing: fefoMissing, available: lotsTotal } =
       computeFefoPlan(product, line.lot, line.quantity);
@@ -486,8 +481,7 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
         return null;
       }
       if (line.quantity > info.available) {
-        showToast('Stock insuffisant', `Disponible : ${info.available} ctn` +
-          (info.reserved > 0 ? ` (${info.reserved} réservé(s) en proforma)` : ''), 'error');
+        showToast('Stock insuffisant', `« ${products.find(p => p.id === line.productId)?.name} » : demandé ${line.quantity}, disponible ${info.available} ctn. Modifiez la quantité ou supprimez la ligne.`, 'error');
         return null;
       }
     }
@@ -681,7 +675,7 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
             <Clock className="w-4 h-4 shrink-0 mt-0.5" />
             <div>
               <strong>Proforma — en attente de paiement.</strong><br />
-              En tant que magasinier, vous préparez la marchandise. Le stock ne sera pas déduit tant que le caissier n'aura pas validé.
+              En tant que magasinier, vous préparez la marchandise. Le stock n'est ni déduit ni réservé tant que le caissier n'aura pas validé : un autre client peut encore acheter ces produits.
             </div>
           </div>
         )}
@@ -903,6 +897,15 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
               <button onClick={addLine} className="text-xs text-emerald-600 font-semibold hover:underline">+ Ajouter ligne</button>
             )}
           </div>
+          {/* Titres des colonnes */}
+          <div className="grid grid-cols-12 gap-4 px-0.5 pb-2 mb-3 border-b border-gray-200 text-[10px] font-bold uppercase tracking-wide text-gray-500">
+            <div className="col-span-3">Produit</div>
+            <div className="col-span-3">Lot (FEFO)</div>
+            <div className="col-span-1">Quantité</div>
+            <div className="col-span-3">Prix de vente (Ar)</div>
+            <div className="col-span-1">Total HT</div>
+            <div className="col-span-1" />
+          </div>
           <div className="space-y-3">
             {form.lines.map((line, i) => {
               const product = products.find(p => p.id === line.productId);
@@ -1079,6 +1082,17 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
                           <span className="text-gray-500">
                             Lot : <strong className="text-emerald-700">{selectedLot.stock} ctn</strong>
                           </span>
+                          {(() => {
+                            const taken = info.fefoPlan.find(pl => pl.lotId === selectedLot.id)?.qty || 0;
+                            const reste = selectedLot.stock - taken;
+                            return (
+                              <span className="text-gray-500">
+                                {selectedLot.stock}
+                                <span className={taken > 0 ? 'text-orange-600' : 'text-gray-400'}> − {taken}</span> ={' '}
+                                <strong className={reste <= 0 ? 'text-red-600' : 'text-emerald-700'}>{reste} ctn</strong>
+                              </span>
+                            );
+                          })()}
                           {selectedLot.promoRate > 0 && (
                             <span className="px-2 py-1 rounded-md bg-orange-100 text-orange-700 font-bold">PROMO -{selectedLot.promoRate}%</span>
                           )}
@@ -1103,42 +1117,6 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
                         })}
                       </div>
                     )}
-
-                    {/* Reste de stock sur chaque lot après cette vente */}
-                    {product && info.hasLots && (() => {
-                      const takenByLot = Object.fromEntries(info.fefoPlan.map(pl => [pl.lotId, pl.qty]));
-                      const rows = (product.lots || [])
-                        .filter(l => l.stock > 0)
-                        .sort((a, b) => new Date(a.expiry) - new Date(b.expiry));
-                      const totalTaken = info.fefoPlan.reduce((sum, pl) => sum + pl.qty, 0);
-                      return (
-                        <div className="mt-1.5 rounded-md border border-emerald-200 bg-emerald-50 px-2 py-1.5 text-[10px] text-emerald-900 space-y-0.5">
-                          <div className="font-bold">Reste de stock après cette vente :</div>
-                          {rows.map(l => {
-                            const taken = takenByLot[l.id] || 0;
-                            const reste = l.stock - taken;
-                            return (
-                              <div key={l.id} className="flex items-center justify-between gap-2">
-                                <span className="truncate">
-                                  {l.id}
-                                  {l.expiry && <span className="text-emerald-700"> · {formatDate(l.expiry)}</span>}
-                                </span>
-                                <span className="whitespace-nowrap">
-                                  {l.stock}<span className={taken > 0 ? 'text-orange-600' : 'text-gray-400'}> − {taken}</span> ={' '}
-                                  <strong className={reste === 0 ? 'text-red-600' : 'text-emerald-800'}>{reste} ctn</strong>
-                                </span>
-                              </div>
-                            );
-                          })}
-                          {rows.length > 1 && (
-                            <div className="flex items-center justify-between gap-2 border-t border-emerald-200 pt-0.5 font-bold">
-                              <span>Total des lots</span>
-                              <span>{info.lotsTotal} − {totalTaken} = {Math.max(info.lotsTotal - totalTaken, 0)} ctn</span>
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })()}
 
                     {product && info.fefoMissing > 0 && (
                       <div className="mt-1.5 px-2 py-1 rounded-md bg-red-50 border border-red-200 text-[10px] text-red-700 font-bold">
@@ -1216,8 +1194,8 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
                     )}
 
                     {product && !isCustom && (
-                      <p className={`mt-1 text-[10px] font-semibold ${
-                        line.tier && line.tier !== 'retail' ? 'text-orange-600' : 'text-gray-400'
+                      <p className={`mt-1.5 text-xs font-bold ${
+                        line.tier && line.tier !== 'retail' ? 'text-orange-600' : 'text-gray-700'
                       }`}>
                         P.U. : {formatMoney(line.price)} {retailPrice > 0 && line.tier !== 'retail' && (
                           <span className="line-through text-gray-400 font-normal ml-1">{formatMoney(retailPrice)}</span>
@@ -1228,6 +1206,9 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
 
                   <div className="col-span-1 pt-3">
                     <span className="text-xs font-bold text-emerald-700">{formatMoney(info.total)}</span>
+                    {product && (
+                      <div className="mt-1 text-[10px] text-gray-400">TVA {Number(product.tva) || 0} %</div>
+                    )}
                   </div>
 
                   <button onClick={() => removeLine(i)} className="col-span-1 h-10 bg-red-50 text-red-600 rounded-lg text-xs hover:bg-red-100">×</button>
@@ -1253,7 +1234,21 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
         {hasLotOverflow && (
           <div className="bg-red-50 border border-red-200 text-red-700 text-xs p-3 rounded-xl flex gap-2 items-center">
             <AlertCircle className="w-4 h-4 shrink-0" />
-            <span>Une ou plusieurs quantités dépassent le stock total disponible du produit. Corrigez-les avant d'enregistrer.</span>
+            <div>
+              <strong>Stock insuffisant.</strong> Le stock a changé (une autre vente a peut-être pris ce produit) :
+              <ul className="mt-1 list-disc pl-4 space-y-0.5">
+                {form.lines.filter(l => l.productId && l.quantity > getLineInfo(l).available).map((l, k) => {
+                  const inf = getLineInfo(l);
+                  return (
+                    <li key={k}>
+                      {products.find(p => p.id === l.productId)?.name} : demandé <strong>{l.quantity}</strong>,
+                      {' '}{inf.available <= 0 ? <strong>épuisé</strong> : <>disponible <strong>{inf.available}</strong></>}
+                    </li>
+                  );
+                })}
+              </ul>
+              <span className="block mt-1">Modifiez la quantité ou supprimez la ligne avant d'enregistrer.</span>
+            </div>
           </div>
         )}
 

@@ -4,7 +4,7 @@ import { useData } from '../context/DataContext';
 import { useToast } from '../context/ToastContext';
 import { friendlyDeleteError } from '../utils/Errors';
 import PageHeader from '../components/common/PageHeader';
-import SearchBar from '../components/common/SearchBar';
+import SearchBox from '../components/common/SearchBox';
 import LocationModal from '../components/modals/LocationModal';
 import ConfirmModal from '../components/common/ConfirmModal';
 import { LOCATION_LEVELS, formatEmplacement } from '../utils/emplacement';
@@ -53,9 +53,7 @@ export default function Emplacements() {
         }
       />
 
-      <div className="mb-4">
-        <SearchBar value={search} onChange={setSearch} placeholder="Rechercher un emplacement..." />
-      </div>
+      <SearchBox value={search} onSearch={setSearch} placeholder="Rechercher un emplacement..." />
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         {filtered.map(loc => (

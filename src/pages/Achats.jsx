@@ -4,7 +4,7 @@ import { useData } from '../context/DataContext';
 import { useToast } from '../context/ToastContext';
 import { friendlyDeleteError } from '../utils/Errors';
 import PageHeader from '../components/common/PageHeader';
-import SearchBar from '../components/common/SearchBar';
+import SearchBox from '../components/common/SearchBox';
 import MiniStat from '../components/common/MiniStat';
 import PurchaseModal from '../components/modals/PurchaseModal';
 import PurchaseDetailModal from '../components/modals/PurchaseDetailModal';
@@ -90,9 +90,7 @@ export default function Achats() {
         </div>
       </div>
 
-      <div className="mb-4">
-        <SearchBar value={search} onChange={setSearch} placeholder="Rechercher un achat..." />
-      </div>
+      <SearchBox value={search} onSearch={setSearch} placeholder="Rechercher un achat..." />
 
       <div className="bg-white rounded-2xl border border-emerald-100 shadow-sm overflow-hidden">
         <div className="overflow-x-auto">

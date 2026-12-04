@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Boxes, Coins, AlertTriangle, Clock } from 'lucide-react';
 import { useData } from '../context/DataContext';
-import SearchBar from '../components/common/SearchBar';
+import SearchBox from '../components/common/SearchBox';
 import { formatMoney } from '../utils/format';
 import { expiryStatus } from '../utils/dates';
 import { typeColor, getPromoInfo } from '../utils/productDisplay';
@@ -90,8 +90,7 @@ export default function Stock() {
       </div>
 
       {/* Barre de recherche + filtre type */}
-      <div className="flex gap-3 mb-4">
-        <SearchBar value={search} onChange={setSearch} placeholder="Rechercher dans le stock..." />
+      <SearchBox value={search} onSearch={setSearch} placeholder="Rechercher dans le stock...">
         <select 
           value={filterType} 
           onChange={(e) => setFilterType(e.target.value)}
@@ -106,7 +105,7 @@ export default function Stock() {
           <option>Gouttes</option>
           <option>Consommables</option>
         </select>
-      </div>
+      </SearchBox>
 
       {/* Tableau */}
       <div className="bg-white rounded-2xl border border-emerald-100 shadow-sm overflow-hidden">

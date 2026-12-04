@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import Modal from './Modal';
 import { formatMoney } from '../../utils/format';
 import { formatDate } from '../../utils/dates';
@@ -43,6 +44,7 @@ const Barcode = ({ value = '', height = 40 }) => {
 
 export default function InvoiceModal({ isOpen, onClose, sale }) {
   const { clients, products, settings } = useData();
+  const printRef = useRef(null);
   if (!sale) return null;
 
   const company = settings?.company || {};
@@ -86,6 +88,63 @@ export default function InvoiceModal({ isOpen, onClose, sale }) {
       : { number: p.lotLabel || '', expiry: '' };
   };
 
+  // Impression isolée en A5 portrait : la facture garde exactement le même ordre,
+  // elle est simplement mise à l'échelle pour tenir dans la largeur utile d'une page A5.
+  const handlePrint = () => {
+    const node = printRef.current;
+    if (!node) return;
+
+    const win = window.open('', '_blank', 'width=900,height=1000');
+    if (!win) {
+      alert("Veuillez autoriser les pop-ups pour imprimer la facture.");
+      return;
+    }
+
+    // Reprend les styles de l'application (Tailwind, etc.)
+    const styles = Array.from(document.querySelectorAll('link[rel="stylesheet"], style'))
+      .map(el => el.outerHTML)
+      .join('\n');
+
+    win.document.write(`<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>${docTitle} ${sale.number || ''}</title>
+    ${styles}
+    <style>
+      /* Page A5 portrait : 148 x 210 mm, marges 8 mm => largeur utile 132 mm (~499 px) */
+      @page { size: A5 portrait; margin: 8mm; }
+      html, body { margin: 0; padding: 0; background: #fff; }
+      * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+      /* La facture est composée sur 560 px puis réduite (499 / 560) pour tenir dans la page */
+      .a5-sheet { width: 560px; zoom: 0.89; }
+      .invoice-print { font-size: 11px; }
+      .a5-sheet th, .a5-sheet td { padding: 4px 5px !important; }
+      .a5-sheet tr { page-break-inside: avoid; }
+      .a5-sheet thead { display: table-header-group; }
+      .a5-sheet .grid.grid-cols-2.gap-10 .h-16 { height: 36px !important; }
+      .a5-sheet .grid.grid-cols-2.gap-10 { margin-top: 16px !important; }
+      .a5-sheet img { max-width: 100%; }
+    </style>
+  </head>
+  <body>
+    <div class="a5-sheet">${node.outerHTML}</div>
+  </body>
+</html>`);
+    win.document.close();
+
+    // Laisse le temps aux styles de se charger avant d'imprimer
+    let printed = false;
+    const doPrint = () => {
+      if (printed || win.closed) return;
+      printed = true;
+      win.focus();
+      win.print();
+    };
+    win.onload = () => setTimeout(doPrint, 200);
+    setTimeout(doPrint, 1000);
+  };
+
   return (
     <Modal
       isOpen={isOpen} onClose={onClose}
@@ -94,14 +153,14 @@ export default function InvoiceModal({ isOpen, onClose, sale }) {
       footer={
         <>
           <button onClick={onClose} className="px-4 py-2 border border-gray-200 rounded-lg text-xs">Fermer</button>
-          <button onClick={() => window.print()} className="px-4 py-2 bg-emerald-600 text-white rounded-lg text-xs">Imprimer</button>
+          <button onClick={handlePrint} className="px-4 py-2 bg-emerald-600 text-white rounded-lg text-xs">Imprimer (A5)</button>
         </>
       }
     >
       {/* Conserve les couleurs de fond à l'impression */}
       <style>{`.invoice-print, .invoice-print * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }`}</style>
 
-      <div className="invoice-print text-gray-800 text-[11px] leading-relaxed">
+      <div ref={printRef} className="invoice-print text-gray-800 text-[11px] leading-relaxed">
 
         {/* ===== EN-TÊTE ===== */}
         <div className="flex justify-between items-start gap-6">

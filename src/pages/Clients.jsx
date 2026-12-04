@@ -4,7 +4,7 @@ import { useData } from '../context/DataContext';
 import { useToast } from '../context/ToastContext';
 import { friendlyDeleteError } from '../utils/Errors';
 import PageHeader from '../components/common/PageHeader';
-import SearchBar from '../components/common/SearchBar';
+import SearchBox from '../components/common/SearchBox';
 import ClientModal from '../components/modals/ClientModal';
 import ConfirmModal from '../components/common/ConfirmModal';
 import { formatMoney } from '../utils/format';
@@ -59,15 +59,14 @@ export default function Clients() {
         }
       />
 
-      <div className="flex gap-3 mb-4">
-        <SearchBar value={search} onChange={setSearch} placeholder="Rechercher un client..." />
+      <SearchBox value={search} onSearch={setSearch} placeholder="Rechercher un client...">
         <select value={filterType} onChange={(e) => setFilterType(e.target.value)}
           className="h-10 px-3 bg-white border border-gray-200 rounded-lg text-xs">
           <option value="">Tous les types</option>
           <option>Pharmacie</option><option>Clinique</option><option>Hôpital</option>
           <option>Revendeur</option><option>Grossiste</option><option>Particulier</option>
         </select>
-      </div>
+      </SearchBox>
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         {filtered.map(c => {

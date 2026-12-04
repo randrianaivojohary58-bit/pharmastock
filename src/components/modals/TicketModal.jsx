@@ -6,7 +6,7 @@ import { useData } from '../../context/DataContext';
 import { isOverdue } from '../../utils/salesStats';
 
 // Code-barres CSS pur (identique à celui d'InvoiceModal)
-const Barcode = ({ value = '', height = 30 }) => {
+const Barcode = ({ value = '', height = 36 }) => {
   const text = String(value);
   const bars = [];
   for (let i = 0; i < text.length; i++) {
@@ -25,14 +25,14 @@ const Barcode = ({ value = '', height = 30 }) => {
           <div
             key={i}
             style={{
-              width: `${w * 1.2}px`,
+              width: `${w * 1.6}px`,
               height: '100%',
               backgroundColor: i % 2 === 0 ? '#000' : '#fff'
             }}
           />
         ))}
       </div>
-      <span style={{ fontSize: '8px', fontFamily: 'monospace', letterSpacing: '1px' }}>{text}</span>
+      <span style={{ fontSize: '10px', fontFamily: 'monospace', letterSpacing: '1px' }}>{text}</span>
     </div>
   );
 };
@@ -97,7 +97,7 @@ export default function TicketModal({ isOpen, onClose, sale }) {
     const content = printRef.current;
     if (!content) return;
 
-    const win = window.open('', '_blank', 'width=420,height=720');
+    const win = window.open('', '_blank', 'width=800,height=1000');
     if (!win) {
       alert("Veuillez autoriser les pop-ups pour imprimer le ticket.");
       return;
@@ -111,12 +111,12 @@ export default function TicketModal({ isOpen, onClose, sale }) {
           <title>${isProforma ? 'Proforma' : 'Ticket'} ${sale.number || ''}</title>
           <style>
             * { margin: 0; padding: 0; box-sizing: border-box; }
-            @page { size: 80mm auto; margin: 0; }
+            @page { size: A5 portrait; margin: 10mm; }
             body {
-              width: 80mm;
-              padding: 4mm;
+              width: 100%;
+              padding: 0;
               font-family: 'Courier New', monospace;
-              font-size: 11px;
+              font-size: 12.5px;
               color: #000;
               background: #fff;
               -webkit-print-color-adjust: exact;
@@ -124,25 +124,25 @@ export default function TicketModal({ isOpen, onClose, sale }) {
             }
             .center { text-align: center; }
             .bold { font-weight: bold; }
-            .small { font-size: 9.5px; }
-            .dashed { border-top: 1px dashed #000; margin: 4px 0; }
-            .solid { border-top: 1px solid #000; margin: 4px 0; }
-            .row { display: flex; justify-content: space-between; margin: 1.5px 0; }
-            img.logo { width: 18mm; height: 18mm; object-fit: contain; display: block; margin: 0 auto 3px; }
-            h1 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.5px; }
-            h2 { font-size: 12px; text-transform: uppercase; margin: 4px 0; }
-            table { width: 100%; border-collapse: collapse; font-size: 9.5px; }
-            th { text-align: left; border-bottom: 1px solid #000; padding: 2px 0; }
-            td { padding: 1.5px 0; vertical-align: top; }
+            .small { font-size: 11.5px; }
+            .dashed { border-top: 1px dashed #000; margin: 6px 0; }
+            .solid { border-top: 1px solid #000; margin: 6px 0; }
+            .row { display: flex; justify-content: space-between; margin: 2.5px 0; }
+            img.logo { width: 24mm; height: 24mm; object-fit: contain; display: block; margin: 0 auto 3px; }
+            h1 { font-size: 18px; text-transform: uppercase; letter-spacing: 0.5px; }
+            h2 { font-size: 14px; text-transform: uppercase; margin: 4px 0; }
+            table { width: 100%; border-collapse: collapse; font-size: 11.5px; }
+            th { text-align: left; border-bottom: 1px solid #000; padding: 3px 0; }
+            td { padding: 3px 0; vertical-align: top; }
             .qty { text-align: center; }
             .right { text-align: right; }
-            .grand { font-size: 13px; font-weight: bold; }
-            .footer { margin-top: 6px; font-size: 9px; }
+            .grand { font-size: 17px; font-weight: bold; }
+            .footer { margin-top: 10px; font-size: 10.5px; }
             .status-box {
               border: 1.5px solid #000;
-              padding: 2px 4px;
-              margin: 4px 0;
-              font-size: 10.5px;
+              padding: 3px 6px;
+              margin: 6px 0;
+              font-size: 12px;
               letter-spacing: 0.5px;
               text-align: center;
               font-weight: bold;
@@ -166,7 +166,7 @@ export default function TicketModal({ isOpen, onClose, sale }) {
       onClose={onClose}
       title={isProforma ? 'Ticket proforma' : 'Ticket de caisse'}
       label={isProforma ? 'PROFORMA' : 'TICKET'}
-      maxWidth="max-w-sm"
+      maxWidth="max-w-xl"
       footer={
         <>
           <button
@@ -189,7 +189,7 @@ export default function TicketModal({ isOpen, onClose, sale }) {
         <div
           ref={printRef}
           className="ticket text-black font-mono bg-white p-3 shadow"
-          style={{ width: '72mm', fontSize: '11px' }}
+          style={{ width: '128mm', maxWidth: '100%', fontSize: '12.5px' }}
         >
           {/* En-tête entreprise */}
           <div className="center">
@@ -209,7 +209,7 @@ export default function TicketModal({ isOpen, onClose, sale }) {
 
           <div className="dashed" />
 
-          <div className="center bold" style={{ fontSize: '12px' }}>
+          <div className="center bold" style={{ fontSize: '14px' }}>
             {isProforma ? 'TICKET PROFORMA' : 'TICKET DE CAISSE'}
           </div>
 
@@ -218,7 +218,7 @@ export default function TicketModal({ isOpen, onClose, sale }) {
 
           {/* Code-barres du ticket */}
           <div className="center" style={{ margin: '6px 0' }}>
-            <Barcode value={sale.number || ''} height={30} />
+            <Barcode value={sale.number || ''} height={36} />
           </div>
 
           <div className="dashed" />
@@ -263,12 +263,12 @@ export default function TicketModal({ isOpen, onClose, sale }) {
                       <td>
                         {p.name || p.productName || 'Produit'}
                         {lot.number && (
-                          <div style={{ fontSize: '8.5px', color: '#333' }}>
+                          <div style={{ fontSize: '10px', color: '#333' }}>
                             Lot : {lot.number}
                           </div>
                         )}
                         {lot.expiry && (
-                          <div style={{ fontSize: '9px', color: '#000', fontWeight: 'bold' }}>
+                          <div style={{ fontSize: '10.5px', color: '#000', fontWeight: 'bold' }}>
                             Péremption : {formatDate(lot.expiry)}
                           </div>
                         )}
@@ -328,7 +328,7 @@ export default function TicketModal({ isOpen, onClose, sale }) {
                     <span>Argent reçu :</span>
                     <span>{formatMoney(received)}</span>
                   </div>
-                  <div className="row bold" style={{ fontSize: '12px' }}>
+                  <div className="row bold" style={{ fontSize: '14px' }}>
                     <span>RENDU :</span>
                     <span>{formatMoney(change)}</span>
                   </div>
@@ -378,7 +378,7 @@ export default function TicketModal({ isOpen, onClose, sale }) {
             )}
             <div style={{ marginTop: '4px' }}>***</div>
             {company.slogan && (
-              <div style={{ marginTop: '2px', fontSize: '9px' }}>{company.slogan}</div>
+              <div style={{ marginTop: '2px', fontSize: '10.5px' }}>{company.slogan}</div>
             )}
           </div>
         </div>

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useData } from '../context/DataContext';
 import PageHeader from '../components/common/PageHeader';
-import SearchBar from '../components/common/SearchBar';
+import SearchBox from '../components/common/SearchBox';
 import { formatDate } from '../utils/dates';
 
 export default function Mouvements() {
@@ -44,9 +44,7 @@ export default function Mouvements() {
     <div>
       <PageHeader title="Mouvements" subtitle="Historique des entrées et sorties" />
 
-      <div className="mb-4">
-        <SearchBar value={search} onChange={setSearch} placeholder="Rechercher un mouvement (produit, référence, lot...)" />
-      </div>
+      <SearchBox value={search} onSearch={setSearch} placeholder="Rechercher un mouvement (produit, référence, lot...)" />
 
       <div className="bg-white rounded-2xl border border-emerald-100 shadow-sm overflow-hidden">
         <div className="overflow-x-auto">
