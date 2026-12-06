@@ -3,7 +3,6 @@ import Modal from './Modal';
 import { useData } from '../../context/DataContext';
 import { useToast } from '../../context/ToastContext';
 import { formatMoney } from '../../utils/format';
-import { getSupplierMargins, getSellPrices } from '../../utils/pricing';
 import { PRODUCT_TYPES } from '../../utils/productTypes';
 
 // Les types viennent de la liste du projet (utils/productTypes.js), la même que la base de données accepte
@@ -25,10 +24,7 @@ export default function PurchaseModal({ isOpen, onClose, purchase }) {
 
   const productNames = products.map(p => p.name).sort();
 
-  // Marge du fournisseur choisi -> prix de vente calculés automatiquement
-  const [applyMargin, setApplyMargin] = useState(true);
   const selectedSupplier = suppliers.find(s => s.name === form.supplier);
-  const margins = getSupplierMargins(selectedSupplier);
 
   // Un produit est "nouveau" si son nom n'existe pas encore dans le catalogue
   const isNewProduct = (name) =>
@@ -128,8 +124,6 @@ export default function PurchaseModal({ isOpen, onClose, purchase }) {
         if (!product) {
           // Si le produit n'existe pas, on le crée
           const newCode = `NEW-${Date.now()}-${line.productName.trim().substring(0, 3).toUpperCase()}`;
-          const sellPrices = getSellPrices(line.price, margins);
-          
           // addProduct retourne maintenant l'objet créé
           const createdProduct = await addProduct({
             code: newCode,
@@ -139,9 +133,9 @@ export default function PurchaseModal({ isOpen, onClose, purchase }) {
             category: '',
             tva: lineRate(line),                         // TVA propre au produit
             buyPrice: line.price,
-            price: sellPrices.price,                    // marge du fournisseur
-            priceGrossiste: sellPrices.priceGrossiste,
-            priceRevendeur: sellPrices.priceRevendeur,
+            price: 0,                                   // prix de vente à renseigner dans la fiche produit
+            priceGrossiste: 0,
+            priceRevendeur: 0,
             stock: 0, 
             rayon: '', allee: '', etagere: '', casier: '', expiry: ''
           });
@@ -182,11 +176,11 @@ export default function PurchaseModal({ isOpen, onClose, purchase }) {
       } else {
         await addPurchase(purchaseData);
 
-        // Produits existants : nouveau prix d'achat + prix de vente recalculés avec la marge du fournisseur
+        // Produits existants : nouveau prix d'achat seulement (les prix de vente ne changent pas)
         // (seulement si l'achat est reçu)
-        if (applyMargin && form.status === 'Reçu') {
+        if (form.status === 'Reçu') {
           for (const item of existingToUpdate) {
-            await updateProductPrices(item.id, { buyPrice: item.price, ...getSellPrices(item.price, margins) });
+            await updateProductPrices(item.id, { buyPrice: item.price });
           }
         }
         // TVA modifiée dans l'achat : mise à jour de la fiche des produits concernés
@@ -219,12 +213,7 @@ export default function PurchaseModal({ isOpen, onClose, purchase }) {
     >
       <div className="space-y-6">
         
-        <div className="flex justify-between items-center bg-indigo-50 p-3 rounded-xl border border-indigo-100">
-          <div>
-            <p className="text-sm font-bold text-indigo-900">Remplissage automatique</p>
-            <p className="text-xs text-indigo-600">Scannez une facture pour remplir le formulaire</p>
-          </div>
-        </div>
+   
 
         <div className="grid grid-cols-12 gap-4">
           <div className="col-span-12 md:col-span-5">
@@ -262,17 +251,9 @@ export default function PurchaseModal({ isOpen, onClose, purchase }) {
           </div>
         </div>
 
-        <div className="bg-emerald-50 border border-emerald-100 rounded-xl p-3 text-sm">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-emerald-800">
-              {selectedSupplier ? <>Marge de <strong>{selectedSupplier.name}</strong></> : 'Marge par défaut'} :{' '}
-              détail <strong>{margins.margin} %</strong> · revendeur <strong>{margins.marginRevendeur} %</strong> · grossiste <strong>{margins.marginGrossiste} %</strong>
-            </p>
-            <label className="flex items-center gap-2 text-xs text-emerald-900 cursor-pointer">
-              <input type="checkbox" checked={applyMargin} onChange={(e) => setApplyMargin(e.target.checked)} />
-              Mettre à jour les prix de vente des produits existants
-            </label>
-          </div>
+        <div className="bg-gray-50 border border-gray-200 rounded-xl p-3 text-xs text-gray-600">
+          Les prix de vente ne sont pas calculés dans l'achat : ils se règlent dans la page <strong>Produits</strong>.
+          Un produit créé ici démarre avec des prix de vente à 0.
         </div>
 
         <div>
@@ -305,11 +286,6 @@ export default function PurchaseModal({ isOpen, onClose, purchase }) {
                 <div className="col-span-2">
                   <label className="block text-xs font-bold text-gray-700 mb-1">Prix d'achat (Ar)</label>
                   <input type="number" min={0} value={line.price} onChange={(e) => updateLine(i, 'price', Number(e.target.value))} placeholder="Ex. 5000" className="w-full h-11 px-2 border border-gray-200 rounded-lg text-sm" />
-                  {line.price > 0 && (
-                    <div className="mt-1 text-xs text-emerald-700 font-semibold">
-                      Vente : {formatMoney(getSellPrices(line.price, margins).price)} (+{margins.margin} %)
-                    </div>
-                  )}
                 </div>
                 <div className="col-span-2">
                   <label className="block text-xs font-bold text-gray-700 mb-1">TVA</label>

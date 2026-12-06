@@ -5,7 +5,7 @@ import ConfirmModal from '../common/ConfirmModal';
 import {
   LayoutDashboard, Package, Boxes, MapPin, ShoppingCart, DollarSign,
   Users, Building2, Warehouse, ClipboardList, CreditCard, ArrowLeftRight,
-  BarChart3, ScrollText, HelpCircle, Settings, X, LogOut, Save,
+  BarChart3, ScrollText, HelpCircle, Settings, X, LogOut,
   ChevronLeft, ChevronRight, MonitorPlay
 } from 'lucide-react';
 
@@ -185,16 +185,6 @@ export default function Sidebar({ isOpen, onClose, isCollapsed, setIsCollapsed }
 
         {/* FOOTER */}
         <div className="p-4 border-t border-white/10 space-y-1">
-          <button 
-            title={isCollapsed ? "Sauvegarder" : undefined}
-            className={`flex items-center w-full rounded-lg text-xs transition-colors text-gray-300 hover:text-white hover:bg-sky-500/10 ${
-              isCollapsed ? 'justify-center h-12 w-12 mx-auto' : 'gap-2 h-10 px-3'
-            }`}
-          >
-            <Save className={`text-sky-400 shrink-0 ${isCollapsed ? 'w-6 h-6' : 'w-4 h-4'}`} />
-            {!isCollapsed && <span>Sauvegarder</span>}
-          </button>
-          
           <button
             onClick={handleLogoutClick}
             title={isCollapsed ? "Déconnexion" : undefined}

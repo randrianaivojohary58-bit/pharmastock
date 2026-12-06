@@ -7,7 +7,6 @@ import PageHeader from '../components/common/PageHeader';
 import SearchBox from '../components/common/SearchBox';
 import SupplierModal from '../components/modals/SupplierModal';
 import ConfirmModal from '../components/common/ConfirmModal';
-import { getSupplierMargins } from '../utils/pricing';
 
 export default function Fournisseurs() {
   const { suppliers, deleteSupplier } = useData();
@@ -51,7 +50,6 @@ export default function Fournisseurs() {
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         {filtered.map(s => {
-          const m = getSupplierMargins(s);
           return (
             <div key={s.id} className="bg-white border border-gray-200 rounded-2xl p-5 shadow-sm hover:shadow-md relative">
               <div className="absolute top-3 right-3 flex gap-1">
@@ -71,17 +69,8 @@ export default function Fournisseurs() {
                 <span className={`px-2 py-1 rounded-full text-[10px] font-bold ${
                   s.status === 'Actif' ? 'bg-emerald-100 text-emerald-700' : 'bg-orange-100 text-orange-700'
                 }`}>{s.status}</span>
-                <span className="px-2 py-1 rounded-full text-[10px] font-bold bg-blue-100 text-blue-700">
-                  Marge {m.margin} %
-                </span>
               </div>
 
-              <p className="mt-3 pt-3 border-t border-gray-100 text-[11px] text-gray-500">
-                Revendeur {m.marginRevendeur} % · Grossiste {m.marginGrossiste} %
-              </p>
-              <p className="mt-1 text-[11px] text-orange-600 font-semibold">
-                Prix -5 % : marge {m.marginDiscount5} % · Prix -10 % : marge {m.marginDiscount10} %
-              </p>
             </div>
           );
         })}

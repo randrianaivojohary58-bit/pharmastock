@@ -54,7 +54,7 @@ export default function LotModal({ isOpen, onClose, productId, lotId, defaultPro
           productLabel: productLabelOf(product),
           lotNumber: lot.id,
           quantity: lot.stock,
-          expiry: lot.expiry,
+          expiry: lot.expiry || '',
           promoRate: lot.promoRate || 0
         });
       }
@@ -162,13 +162,13 @@ export default function LotModal({ isOpen, onClose, productId, lotId, defaultPro
 
   const handleSave = async () => {
     // 1) Champs requis
-    if (!form.productId || !form.lotNumber || !form.quantity || !form.expiry) {
-      showToast('Attention', 'Tous les champs requis', 'error');
+    if (!form.productId || !form.lotNumber || !form.quantity) {
+      showToast('Attention', 'Produit, n° de lot et quantité sont requis', 'error');
       return;
     }
 
-    // 2) Date d'expiration non passée
-    if (form.expiry < minExpiry) {
+    // 2) Date d'expiration (facultative) : si elle est saisie, elle ne doit pas être passée
+    if (form.expiry && form.expiry < minExpiry) {
       showToast('Attention', 'La date d’expiration ne peut pas être dans le passé', 'error');
       return;
     }
@@ -228,8 +228,7 @@ export default function LotModal({ isOpen, onClose, productId, lotId, defaultPro
     !!form.lotNumber &&
     Number(form.quantity) > 0 &&
     Number(form.quantity) <= maxQuantity &&
-    !!form.expiry &&
-    form.expiry >= minExpiry;
+    (!form.expiry || form.expiry >= minExpiry);
 
   return (
     <Modal
@@ -391,7 +390,9 @@ export default function LotModal({ isOpen, onClose, productId, lotId, defaultPro
 
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <label className="block text-xs font-medium mb-1.5">Date expiration *</label>
+            <label className="block text-xs font-medium mb-1.5">
+              Date de péremption <span className="font-normal text-gray-400">(facultative)</span>
+            </label>
             <input
               type="date"
               min={minExpiry}
@@ -405,6 +406,16 @@ export default function LotModal({ isOpen, onClose, productId, lotId, defaultPro
               <p className="text-[10px] mt-1 text-red-600 font-semibold">
                 La date ne peut pas être dans le passé.
               </p>
+            )}
+            {!form.expiry ? (
+              <p className="text-[10px] mt-1 text-gray-400">
+                Laissez vide pour un produit sans péremption (coton, compresses…).
+              </p>
+            ) : (
+              <button type="button" onClick={() => setForm({ ...form, expiry: '' })}
+                className="text-[10px] mt-1 text-emerald-700 font-semibold hover:underline">
+                Sans date de péremption
+              </button>
             )}
             {daysLeft !== null && form.expiry >= minExpiry && (
               <p className={`text-[10px] mt-1 font-semibold ${daysLeft <= 90 ? 'text-orange-600' : 'text-gray-400'}`}>

@@ -1,7 +1,6 @@
 import { createContext, useContext, useState, useEffect, useMemo } from 'react';
 import { supabase } from '../lib/supabase';
 import { useAuth } from './AuthContext';
-import { getSupplierMargins, getSellPrices, getProductsOfSupplier } from '../utils/pricing';
 
 const DataContext = createContext({});
 
@@ -184,12 +183,7 @@ export function DataProvider({ children }) {
             name: s.nom,
             status: s.statut,
             phone: s.telephone,
-            country: s.pays,
-            margin: s.marge ?? 20,
-            marginRevendeur: s.marge_revendeur ?? 15,
-            marginGrossiste: s.marge_grossiste ?? 10,
-            marginDiscount5: s.marge_remise_5 ?? 14,
-            marginDiscount10: s.marge_remise_10 ?? 8
+            country: s.pays
           })));
         }
 
@@ -747,7 +741,7 @@ export function DataProvider({ children }) {
     // Si le prix de vente change (ex. nouvel achat), les prix remisés enregistrés ne sont plus valables :
     // on les efface pour qu'ils soient recalculés, sauf si de nouvelles valeurs sont fournies.
     const current = products.find(p => p.id === id);
-    const priceChanged = current && Number(current.price) !== Number(prices.price);
+    const priceChanged = current && prices.price !== undefined && Number(current.price) !== Number(prices.price);
     const d5 = prices.priceDiscount5 !== undefined ? Number(prices.priceDiscount5) || 0 : (priceChanged ? 0 : undefined);
     const d10 = prices.priceDiscount10 !== undefined ? Number(prices.priceDiscount10) || 0 : (priceChanged ? 0 : undefined);
 
@@ -858,11 +852,6 @@ export function DataProvider({ children }) {
         email: data.email,
         nif: data.nif,
         stat: data.stat,
-        marge: Number(data.margin) || 0,
-        marge_revendeur: Number(data.marginRevendeur) || 0,
-        marge_grossiste: Number(data.marginGrossiste) || 0,
-        marge_remise_5: Number(data.marginDiscount5) || 0,
-        marge_remise_10: Number(data.marginDiscount10) || 0,
         statut: 'Actif'
       }])
       .select()
@@ -873,7 +862,7 @@ export function DataProvider({ children }) {
     }
   };
 
-  const updateSupplier = async (id, data, options = {}) => {
+  const updateSupplier = async (id, data) => {
     const { error } = await supabase
       .from('fournisseurs')
       .update({
@@ -883,47 +872,12 @@ export function DataProvider({ children }) {
         pays: data.country,
         email: data.email,
         nif: data.nif,
-        stat: data.stat,
-        marge: Number(data.margin) || 0,
-        marge_revendeur: Number(data.marginRevendeur) || 0,
-        marge_grossiste: Number(data.marginGrossiste) || 0,
-        marge_remise_5: Number(data.marginDiscount5) || 0,
-        marge_remise_10: Number(data.marginDiscount10) || 0
+        stat: data.stat
       })
       .eq('id', id);
     if (error) throw error;
     setSuppliers(prev => prev.map(s => s.id === id ? { ...s, ...data } : s));
 
-    let updatedProducts = 0;
-    if (options.applyToProducts) {
-      const margins = getSupplierMargins(data);
-      const affected = getProductsOfSupplier(id, purchases, products)
-        .filter(p => (Number(p.buyPrice) || 0) > 0);
-
-      const results = await Promise.all(affected.map(p => {
-        const prices = getSellPrices(p.buyPrice, margins);
-        return supabase
-          .from('produits')
-          .update({
-            prix_vente: prices.price,
-            prix_grossiste: prices.priceGrossiste,
-            prix_revendeur: prices.priceRevendeur,
-            prix_remise_5: prices.priceDiscount5 > 0 ? prices.priceDiscount5 : null,
-            prix_remise_10: prices.priceDiscount10 > 0 ? prices.priceDiscount10 : null
-          })
-          .eq('id', p.id);
-      }));
-      const failed = results.find(r => r.error);
-      if (failed) throw failed.error;
-
-      setProducts(prev => prev.map(p => {
-        const hit = affected.find(a => a.id === p.id);
-        return hit ? { ...p, ...getSellPrices(hit.buyPrice, margins) } : p;
-      }));
-      updatedProducts = affected.length;
-      logJournal('Fournisseur', 'Marges appliquées', `${data.name} : ${updatedProducts} produit(s) mis à jour`);
-    }
-    return { updatedProducts };
   };
 
   const deleteSupplier = async (id) => {
@@ -998,7 +952,7 @@ export function DataProvider({ children }) {
         produit_id: data.productId,
         numero_lot: data.lotNumber,
         quantite: data.quantity,
-        date_expiration: data.expiry,
+        date_expiration: data.expiry || null,
         promo_pourcentage: Number(data.promoRate) || 0
       }])
       .select()
@@ -1036,7 +990,7 @@ export function DataProvider({ children }) {
       .update({
         numero_lot: data.lotNumber,
         quantite: data.quantity,
-        date_expiration: data.expiry,
+        date_expiration: data.expiry || null,
         promo_pourcentage: Number(data.promoRate) || 0
       })
       .eq('id', lot._db_id);
@@ -1048,7 +1002,7 @@ export function DataProvider({ children }) {
         if (p.id === productId) {
           const newLots = p.lots.map(l =>
             l.id === lotId
-              ? { ...l, id: data.lotNumber, stock: data.quantity, expiry: data.expiry, promoRate: Number(data.promoRate) || 0 }
+              ? { ...l, id: data.lotNumber, stock: data.quantity, expiry: data.expiry || null, promoRate: Number(data.promoRate) || 0 }
               : l
           );
           return { ...p, lots: newLots };

@@ -24,7 +24,9 @@ export default function Lots() {
       allLots.push({ product: p, lot, fefoRank: i + 1 });
     });
   });
-  allLots.sort((a, b) => new Date(a.lot.expiry) - new Date(b.lot.expiry));
+  // Les lots sans date de péremption passent en dernier
+  const expiryKey = (e) => (e ? new Date(e).getTime() : 8.64e15);
+  allLots.sort((a, b) => expiryKey(a.lot.expiry) - expiryKey(b.lot.expiry));
 
   const q = search.trim().toLowerCase();
   const matches = (...values) => !q || values.some(v => String(v || '').toLowerCase().includes(q));
@@ -88,9 +90,10 @@ export default function Lots() {
             </thead>
             <tbody>
               {filtered.map(({ product, lot }, idx) => {
-                const st = expiryStatus(lot.expiry);
-                // Calcul des jours restants
-                const daysLeft = Math.ceil((new Date(lot.expiry) - new Date()) / (1000 * 60 * 60 * 24));
+                const hasExpiry = !!lot.expiry;
+                const st = hasExpiry ? expiryStatus(lot.expiry) : { label: 'Sans péremption', color: 'text-gray-400' };
+                // Calcul des jours restants (aucun pour un produit sans péremption)
+                const daysLeft = hasExpiry ? Math.ceil((new Date(lot.expiry) - new Date()) / (1000 * 60 * 60 * 24)) : null;
                 
                 return (
                   <tr key={idx} className="border-t border-emerald-100 odd:bg-white even:bg-emerald-50/40 hover:bg-emerald-100/60 transition-colors">
@@ -113,20 +116,22 @@ export default function Lots() {
                         </div>
                       ))}
                     </td>
-                    <td className={`px-4 py-3 ${st.color}`}>{formatDate(lot.expiry)}</td>
+                    <td className={`px-4 py-3 ${st.color}`}>{hasExpiry ? formatDate(lot.expiry) : '—'}</td>
                     {/* 👇 NOUVELLE VALEUR JOURS RESTANTS */}
                     <td className="px-4 py-3">
                       <span className={`px-2 py-1 rounded-lg text-[10px] font-bold ${
+                        daysLeft === null ? 'bg-gray-100 text-gray-500' :
                         daysLeft < 0 ? 'bg-red-100 text-red-700' :
                         daysLeft <= 30 ? 'bg-red-50 text-red-600' :
                         daysLeft <= 90 ? 'bg-orange-100 text-orange-700' :
                         'bg-emerald-100 text-emerald-700'
                       }`}>
-                        {daysLeft < 0 ? `Expiré (${Math.abs(daysLeft)}j)` : `${daysLeft} j`}
+                        {daysLeft === null ? '—' : daysLeft < 0 ? `Expiré (${Math.abs(daysLeft)}j)` : `${daysLeft} j`}
                       </span>
                     </td>
                     <td className="px-4 py-3">
                       <span className={`px-2 py-1 rounded-full text-[10px] font-bold ${
+                        !hasExpiry ? 'bg-gray-100 text-gray-600' :
                         st.label === 'Expiré' || st.label === 'Critique' ? 'bg-red-100 text-red-700' :
                         st.label === 'Bientôt' ? 'bg-orange-100 text-orange-700' : 'bg-emerald-100 text-emerald-700'
                       }`}>{st.label}</span>

@@ -33,12 +33,15 @@ const daysBadgeClass = (d) => {
   return 'bg-emerald-100 text-emerald-700';
 };
 
+// Un lot sans date de péremption (coton, compresses…) passe en dernier dans le FEFO
+const expiryKey = (e) => (e ? new Date(e).getTime() : 8.64e15);
+
 // Plan FEFO
 const computeFefoPlan = (product, selectedLotId, quantity) => {
   if (!product) return { plan: [], missing: quantity, available: 0 };
   const lotsWithStock = (product.lots || [])
     .filter(l => l.stock > 0)
-    .sort((a, b) => new Date(a.expiry) - new Date(b.expiry));
+    .sort((a, b) => expiryKey(a.expiry) - expiryKey(b.expiry));
   const selected = lotsWithStock.find(l => l.id === selectedLotId);
   const ordered = selected
     ? [selected, ...lotsWithStock.filter(l => l.id !== selectedLotId)]
@@ -211,7 +214,7 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
 
     if (field === 'productId') {
       const product = products.find(p => p.id === value);
-      const lots = product?.lots.filter(l => l.stock > 0).sort((a, b) => new Date(a.expiry) - new Date(b.expiry)) || [];
+      const lots = product?.lots.filter(l => l.stock > 0).sort((a, b) => expiryKey(a.expiry) - expiryKey(b.expiry)) || [];
       newLines[i].lot = lots[0]?.id || '';
       // Nouveau produit : un prix négocié ne se reporte pas, on revient au tarif du client
       const tier = (newLines[i].tier && newLines[i].tier !== 'custom') ? newLines[i].tier : defaultTierForClient(clientType);
@@ -260,7 +263,7 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
 
     if (match) {
       if (match.id !== newLines[i].productId) {
-        const lots = (match.lots || []).filter(l => l.stock > 0).sort((a, b) => new Date(a.expiry) - new Date(b.expiry));
+        const lots = (match.lots || []).filter(l => l.stock > 0).sort((a, b) => expiryKey(a.expiry) - expiryKey(b.expiry));
         newLines[i].productId = match.id;
         newLines[i].lot = lots[0]?.id || '';
         const tier = (newLines[i].tier && newLines[i].tier !== 'custom') ? newLines[i].tier : defaultTierForClient(clientType);
@@ -909,7 +912,7 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
           <div className="space-y-3">
             {form.lines.map((line, i) => {
               const product = products.find(p => p.id === line.productId);
-              const lots = product?.lots.filter(l => l.stock > 0).sort((a, b) => new Date(a.expiry) - new Date(b.expiry)) || [];
+              const lots = product?.lots.filter(l => l.stock > 0).sort((a, b) => expiryKey(a.expiry) - expiryKey(b.expiry)) || [];
               const info = getLineInfo(line);
 
               const usedIds = form.lines
@@ -1026,7 +1029,7 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
                     />
                     <datalist id={`sale-products-${i}`}>
                       {availableProducts.map(p => {
-                        const fefo = (p.lots || []).filter(l => l.stock > 0).sort((a, b) => new Date(a.expiry) - new Date(b.expiry))[0];
+                        const fefo = (p.lots || []).filter(l => l.stock > 0).sort((a, b) => expiryKey(a.expiry) - expiryKey(b.expiry))[0];
                         const d = fefo ? daysLeftOf(fefo.expiry) : null;
                         const fefoTxt = fefo ? ` · FEFO ${fefo.id}${d !== null ? ` (${d < 0 ? 'expiré' : d + 'j'})` : ''}` : '';
                         const promo = (p.lots || []).some(l => l.stock > 0 && l.promoRate > 0) ? ' · PROMO' : '';
@@ -1063,7 +1066,7 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
                           const promo = l.promoRate > 0 ? ` · PROMO -${l.promoRate}%` : '';
                           return (
                             <option key={l.id} value={l.id}>
-                              {`${l.id} (${formatDate(l.expiry)})${daysTxt} · ${l.stock} ctn${promo}`}
+                              {`${l.id} (${l.expiry ? formatDate(l.expiry) : 'sans péremption'})${daysTxt} · ${l.stock} ctn${promo}`}
                             </option>
                           );
                         })}
