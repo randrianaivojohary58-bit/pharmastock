@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo } from 'react';
 import Modal from './Modal';
 import { useData } from '../../context/DataContext';
 import { useToast } from '../../context/ToastContext';
+import { LOCATION_LEVELS, formatEmplacement } from '../../utils/emplacement';
 
 // Date du jour au format YYYY-MM-DD (pour l'attribut min du calendrier)
 const todayISO = () => {
@@ -29,14 +30,26 @@ const generateLotNumber = (products) => {
 };
 
 export default function LotModal({ isOpen, onClose, productId, lotId, defaultProductId }) {
-  const { products, addLot, updateLot } = useData();
+  const { products, locations, addLot, updateLot } = useData();
   const { showToast } = useToast();
   const isEdit = !!(productId && lotId);
 
   const [form, setForm] = useState({
     productId: '', productLabel: '', lotNumber: '',
-    quantity: 0, expiry: '', promoRate: 0
+    quantity: 0, expiry: '', promoRate: 0,
+    rayon: '', allee: '', etagere: '', casier: ''
   });
+
+  // Emplacement proposé pour un produit : celui de son dernier lot rangé, sinon celui de la fiche produit
+  const defaultLocationOf = (p) => {
+    const pick = (o) => ({ rayon: o?.rayon || '', allee: o?.allee || '', etagere: o?.etagere || '', casier: o?.casier || '' });
+    const lastLot = [...(p?.lots || [])].reverse().find(l => l.rayon || l.allee || l.etagere || l.casier);
+    return lastLot ? pick(lastLot) : pick(p);
+  };
+
+  // Emplacements déjà utilisés, proposés en suggestion
+  const locationSuggestions = (key) =>
+    [...new Set((locations || []).map(l => (l[key] || '').trim()).filter(Boolean))].sort();
 
   const baseLabel = (p) => `${p.name} — ${p.conditionnement || '—'}`;
   const productLabelOf = (p) =>
@@ -55,7 +68,10 @@ export default function LotModal({ isOpen, onClose, productId, lotId, defaultPro
           lotNumber: lot.id,
           quantity: lot.stock,
           expiry: lot.expiry || '',
-          promoRate: lot.promoRate || 0
+          promoRate: lot.promoRate || 0,
+          ...((lot.rayon || lot.allee || lot.etagere || lot.casier)
+            ? { rayon: lot.rayon || '', allee: lot.allee || '', etagere: lot.etagere || '', casier: lot.casier || '' }
+            : defaultLocationOf(product))
         });
       }
     } else {
@@ -69,10 +85,11 @@ export default function LotModal({ isOpen, onClose, productId, lotId, defaultPro
           lotNumber: generateLotNumber(products),
           quantity: Math.max((preset.stock || 0) - presetLots, 0),
           expiry: '',
-          promoRate: 0
+          promoRate: 0,
+          ...defaultLocationOf(preset)
         });
       } else {
-        setForm({ productId: '', productLabel: '', lotNumber: generateLotNumber(products), quantity: 0, expiry: '', promoRate: 0 });
+        setForm({ productId: '', productLabel: '', lotNumber: generateLotNumber(products), quantity: 0, expiry: '', promoRate: 0, rayon: '', allee: '', etagere: '', casier: '' });
       }
     }
   }, [isOpen, productId, lotId, defaultProductId, products]);
@@ -144,7 +161,14 @@ export default function LotModal({ isOpen, onClose, productId, lotId, defaultPro
       products.find(p => productLabelOf(p).toLowerCase() === t) ||
       products.find(p => String(p.id).toLowerCase() === t)
     );
-    setForm({ ...form, productId: match?.id || '', productLabel: text });
+    // Nouveau lot : on propose l'emplacement habituel du produit (modifiable)
+    const noLocationYet = !form.rayon && !form.allee && !form.etagere && !form.casier;
+    setForm({
+      ...form,
+      productId: match?.id || '',
+      productLabel: text,
+      ...(match && !isEdit && noLocationYet ? defaultLocationOf(match) : {})
+    });
   };
 
   // Saisie quantité bornée à maxQuantity
@@ -430,6 +454,31 @@ export default function LotModal({ isOpen, onClose, productId, lotId, defaultPro
               placeholder="0"
               className="w-full h-10 px-3 border border-orange-200 bg-orange-50 rounded-lg text-xs font-bold text-orange-600" />
             <p className="text-[10px] mt-1 text-gray-400">Pour écouler ce lot avant péremption. 0 = pas de promo.</p>
+          </div>
+        </div>
+
+        {/* EMPLACEMENT DU LOT : Pièce > Équipement > Niveau > Case */}
+        <div>
+          <label className="block text-xs font-medium mb-1.5">Emplacement du lot</label>
+          <div className="grid grid-cols-2 gap-3">
+            {LOCATION_LEVELS.map(level => (
+              <div key={level.key}>
+                <span className="block text-[10px] uppercase tracking-wider text-gray-400 mb-1">{level.label}</span>
+                <input
+                  list={`lot-loc-${level.key}`}
+                  placeholder={level.placeholder}
+                  value={form[level.key] || ''}
+                  onChange={(e) => setForm({ ...form, [level.key]: e.target.value })}
+                  className="w-full h-10 px-3 border border-gray-200 rounded-lg text-xs"
+                />
+                <datalist id={`lot-loc-${level.key}`}>
+                  {locationSuggestions(level.key).map(v => <option key={v} value={v} />)}
+                </datalist>
+              </div>
+            ))}
+          </div>
+          <div className="mt-2 px-3 py-2 bg-emerald-100 text-emerald-700 text-xs rounded-lg font-semibold">
+            {formatEmplacement(form)}
           </div>
         </div>
       </div>

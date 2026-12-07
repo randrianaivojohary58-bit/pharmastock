@@ -10,10 +10,12 @@ const TYPES = PRODUCT_TYPES;
 const CONDS = ['Chassie (carton)', 'Boîte', 'Flacon', 'Tube', 'Sachet', 'Ampoule', 'Pot', 'Blister', 'Étui'];
 
 // tva : TVA propre à chaque produit (reprise de la fiche produit, modifiable sur la ligne)
-const newLine = () => ({ productName: '', quantity: 1, price: 0, type: TYPES[0], conditionnement: 'Boîte', tva: 20, tvaTouched: false });
+const newLine = (tva = 0) => ({ productName: '', quantity: 1, price: 0, type: TYPES[0], conditionnement: 'Boîte', tva, tvaTouched: false });
 
 export default function PurchaseModal({ isOpen, onClose, purchase }) {
-  const { products, suppliers, addPurchase, addProduct, updateProductPrices, updateProductTva } = useData();
+  const { products, suppliers, settings, addPurchase, addProduct, updateProductPrices, updateProductTva } = useData();
+  // TVA par défaut des nouvelles lignes : le paramètre « TVA par défaut » (0 % si non défini)
+  const defaultTva = Number(settings?.tvaRate ?? 0);
   const { showToast } = useToast();
   const isEdit = !!purchase;
 
@@ -54,12 +56,12 @@ export default function PurchaseModal({ isOpen, onClose, purchase }) {
         number: '', 
         status: 'Reçu', 
         remiseRate: 0, 
-        lines: [newLine()]
+        lines: [newLine(defaultTva)]
       });
     }
   }, [purchase, isOpen]);
 
-  const addLine = () => setForm({ ...form, lines: [...form.lines, newLine()] });
+  const addLine = () => setForm({ ...form, lines: [...form.lines, newLine(defaultTva)] });
   const removeLine = (i) => form.lines.length > 1 && setForm({ ...form, lines: form.lines.filter((_, idx) => idx !== i) });
   
   const updateLine = (i, field, value) => {
@@ -84,10 +86,10 @@ export default function PurchaseModal({ isOpen, onClose, purchase }) {
   // Si on la change pour un produit existant, la fiche du produit est mise à jour à l'enregistrement.
   const productOfLine = (l) =>
     products.find(p => p.name.toLowerCase() === String(l.productName || '').trim().toLowerCase());
-  const lineRate = (l) => (Number.isFinite(Number(l.tva)) ? Number(l.tva) : 20);
+  const lineRate = (l) => (Number.isFinite(Number(l.tva)) ? Number(l.tva) : defaultTva);
   const productTvaOf = (l) => {
     const found = productOfLine(l);
-    return found ? (found.tva != null ? Number(found.tva) : 20) : null;
+    return found ? (found.tva != null ? Number(found.tva) : defaultTva) : null;
   };
   const remiseRate = Number(form.remiseRate) || 0;
   const subtotal = form.lines.reduce((s, l) => s + (l.quantity || 0) * (l.price || 0), 0);
@@ -151,7 +153,7 @@ export default function PurchaseModal({ isOpen, onClose, purchase }) {
         if (wasExisting) existingToUpdate.push({ id: product.id, price: line.price });
 
         // TVA changée sur la ligne : la fiche du produit prendra la nouvelle TVA
-        if (wasExisting && Number(product.tva ?? 20) !== lineRate(line)) {
+        if (wasExisting && Number(product.tva ?? defaultTva) !== lineRate(line)) {
           tvaChanges.push({ id: product.id, tva: lineRate(line) });
         }
 
@@ -213,7 +215,12 @@ export default function PurchaseModal({ isOpen, onClose, purchase }) {
     >
       <div className="space-y-6">
         
-   
+        <div className="flex justify-between items-center bg-indigo-50 p-3 rounded-xl border border-indigo-100">
+          <div>
+            <p className="text-sm font-bold text-indigo-900">Remplissage automatique</p>
+            <p className="text-xs text-indigo-600">Scannez une facture pour remplir le formulaire</p>
+          </div>
+        </div>
 
         <div className="grid grid-cols-12 gap-4">
           <div className="col-span-12 md:col-span-5">

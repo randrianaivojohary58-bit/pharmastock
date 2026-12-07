@@ -35,9 +35,13 @@ export default function Emplacements() {
     }
   };
 
-  // Produits rangés dans cet emplacement (les quatre niveaux doivent correspondre)
+  // Produits rangés dans cet emplacement : par lot en stock, ou (anciens produits) par leur propre emplacement
+  const sameLoc = (o, loc) => LOCATION_LEVELS.every(({ key }) => (o[key] || '') === (loc[key] || ''));
   const countProducts = (loc) => products.filter(p =>
-    LOCATION_LEVELS.every(({ key }) => (p[key] || '') === (loc[key] || ''))
+    !p.baseId && (
+      (p.lots || []).some(l => l.stock > 0 && sameLoc(l, loc)) ||
+      (!(p.lots || []).some(l => l.stock > 0 && (l.rayon || l.allee || l.etagere || l.casier)) && sameLoc(p, loc))
+    )
   ).length;
 
   return (

@@ -106,7 +106,7 @@ export default function Lots() {
                       )}
                     </td>
                     <td className="px-4 py-3"><strong className="text-gray-800">{product.name}</strong></td>
-                    <td className="px-4 py-3 font-medium text-sky-800">{formatEmplacement(product)}</td>
+                    <td className="px-4 py-3 font-medium text-sky-800">{formatEmplacement([lot.rayon, lot.allee, lot.etagere, lot.casier].some(Boolean) ? lot : product)}</td>
                     <td className="px-4 py-3">
                       <span className="rounded-md bg-violet-100 px-2 py-1 font-bold text-violet-700">{lot.stock} ctn</span>
                       {products.filter(c => c.baseId === product.id).map(c => (

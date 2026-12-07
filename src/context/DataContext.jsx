@@ -13,7 +13,7 @@ const fetchAllProducts = async () => {
   for (let from = 0; ; from += pageSize) {
     const { data, error } = await supabase
       .from('produits')
-      .select('*, lots(*), emplacement:emplacements(*)')
+      .select('*, lots(*, emplacement:emplacements(*)), emplacement:emplacements(*)')
       .order('id', { ascending: true })
       .range(from, from + pageSize - 1);
     if (error) { console.error('Erreur chargement produits:', error); return null; }
@@ -46,9 +46,24 @@ const mapProductRow = (p) => ({
     expiry: l.date_expiration,
     stock: l.quantite,
     promoRate: Number(l.promo_pourcentage) || 0,
-    _db_id: l.id
+    _db_id: l.id,
+    // Emplacement propre au lot (Pièce > Équipement > Niveau > Case)
+    rayon: l.emplacement?.rayon || '',
+    allee: l.emplacement?.allee || '',
+    etagere: l.emplacement?.etagere || '',
+    casier: l.emplacement?.casier || ''
   }))
 });
+
+// Emplacements d'un produit : ceux de ses lots en stock ; à défaut, celui de la fiche produit
+export const productLocations = (product) => {
+  const label = (o) => [o?.rayon, o?.allee, o?.etagere, o?.casier]
+    .map(v => String(v ?? '').trim()).filter(Boolean).join(' / ');
+  const fromLots = [...new Set((product?.lots || []).filter(l => l.stock > 0).map(label).filter(Boolean))];
+  if (fromLots.length) return fromLots;
+  const own = label(product);
+  return own ? [own] : [];
+};
 
 const mapClientRow = (c) => ({
   ...c,
@@ -137,7 +152,7 @@ export function DataProvider({ children }) {
       phone: '+261 34',
       email: 'contact@salama.mg'
     },
-    tvaRate: 20,
+    tvaRate: 0,
     delayDays: 15,
     remiseRate: 0,
     fefoEnabled: true
@@ -945,7 +960,20 @@ export function DataProvider({ children }) {
     if (error) throw error;
   };
 
+  // Emplacement d'un lot : créé / retrouvé à partir des 4 niveaux, ou aucun si tout est vide
+  const lotLocationId = async (d) => {
+    const has = [d.rayon, d.allee, d.etagere, d.casier].some(v => String(v ?? '').trim());
+    return has ? await getOrCreateLocation(d.rayon, d.allee, d.etagere, d.casier) : null;
+  };
+  const lotLocationFields = (d) => ({
+    rayon: String(d.rayon ?? '').trim(),
+    allee: String(d.allee ?? '').trim(),
+    etagere: String(d.etagere ?? '').trim(),
+    casier: String(d.casier ?? '').trim()
+  });
+
   const addLot = async (data) => {
+    const emplacementId = await lotLocationId(data);
     const { data: newDb, error } = await supabase
       .from('lots')
       .insert([{
@@ -953,7 +981,8 @@ export function DataProvider({ children }) {
         numero_lot: data.lotNumber,
         quantite: data.quantity,
         date_expiration: data.expiry || null,
-        promo_pourcentage: Number(data.promoRate) || 0
+        promo_pourcentage: Number(data.promoRate) || 0,
+        emplacement_id: emplacementId
       }])
       .select()
       .single();
@@ -970,7 +999,8 @@ export function DataProvider({ children }) {
               expiry: newDb.date_expiration,
               stock: newDb.quantite,
               promoRate: Number(newDb.promo_pourcentage) || 0,
-              _db_id: newDb.id
+              _db_id: newDb.id,
+              ...lotLocationFields(data)
             }
           ];
           return { ...p, lots: newLots };
@@ -985,13 +1015,15 @@ export function DataProvider({ children }) {
     const product = products.find(p => p.id === productId);
     const lot = product?.lots.find(l => l.id === lotId);
     if (!lot || !lot._db_id) return;
+    const emplacementId = await lotLocationId(data);
     const { error } = await supabase
       .from('lots')
       .update({
         numero_lot: data.lotNumber,
         quantite: data.quantity,
         date_expiration: data.expiry || null,
-        promo_pourcentage: Number(data.promoRate) || 0
+        promo_pourcentage: Number(data.promoRate) || 0,
+        emplacement_id: emplacementId
       })
       .eq('id', lot._db_id);
     if (error) throw error;
@@ -1002,7 +1034,7 @@ export function DataProvider({ children }) {
         if (p.id === productId) {
           const newLots = p.lots.map(l =>
             l.id === lotId
-              ? { ...l, id: data.lotNumber, stock: data.quantity, expiry: data.expiry || null, promoRate: Number(data.promoRate) || 0 }
+              ? { ...l, id: data.lotNumber, stock: data.quantity, expiry: data.expiry || null, promoRate: Number(data.promoRate) || 0, ...lotLocationFields(data) }
               : l
           );
           return { ...p, lots: newLots };

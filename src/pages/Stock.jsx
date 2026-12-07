@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Boxes, Coins, AlertTriangle, Clock } from 'lucide-react';
-import { useData } from '../context/DataContext';
+import { useData, productLocations } from '../context/DataContext';
 import SearchBox from '../components/common/SearchBox';
 import { formatMoney } from '../utils/format';
 import { expiryStatus } from '../utils/dates';
@@ -139,10 +139,7 @@ export default function Stock() {
                   const st = nearest ? expiryStatus(nearest.expiry) : { label: '-', color: 'text-gray-500' };
                   const isLow = (p.stock || 0) < 5;
                   const promo = getPromoInfo(p);
-                  const emplacement = [p.rayon, p.allee, p.etagere, p.casier]
-                    .map(v => String(v ?? '').trim())
-                    .filter(Boolean)
-                    .join(' / ') || '—';
+                  const emplacement = productLocations(p).join(' · ') || '—';
                   
                   return (
                     <tr key={p.id} className="border-t border-emerald-100 odd:bg-white even:bg-emerald-50/40 hover:bg-emerald-100/60 transition-colors">

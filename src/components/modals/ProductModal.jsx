@@ -4,7 +4,6 @@ import { useData } from '../../context/DataContext';
 import { useToast } from '../../context/ToastContext';
 import { AlertCircle } from 'lucide-react';
 import { PRODUCT_TYPES } from '../../utils/productTypes';
-import { LOCATION_LEVELS, formatEmplacement } from '../../utils/emplacement';
 import { generateCode } from '../../utils/productCode';
 import { roundToNearestThousand } from '../../utils/pricing';
 
@@ -12,13 +11,15 @@ const CONDS = ['Chassie (carton)', 'Boîte', 'Flacon', 'Tube', 'Sachet', 'Ampoul
 
 const EMPTY_FORM = {
   code: '', name: '', type: PRODUCT_TYPES[0], conditionnement: 'Boîte',
-  category: '', tva: 20, buyPrice: 0, price: 0, priceGrossiste: 0, priceRevendeur: 0, priceDiscount5: 0, priceDiscount10: 0,
+  category: '', tva: 0, buyPrice: 0, price: 0, priceGrossiste: 0, priceRevendeur: 0, priceDiscount5: 0, priceDiscount10: 0,
   rayon: '', allee: '', etagere: '', casier: '',
   baseId: '', facteur: 1   // stock partagé avec une autre fiche (ex. boîte de 100 → fiche « pièce »)
 };
 
 export default function ProductModal({ isOpen, onClose, product }) {
-  const { products, locations, addProduct, updateProduct } = useData();
+  const { products, settings, addProduct, updateProduct } = useData();
+  // TVA proposée pour un nouveau produit : le paramètre « TVA par défaut » (0 % si non défini)
+  const defaultTva = Number(settings?.tvaRate ?? 0);
   const { showToast } = useToast();
   const isEdit = !!product;
 
@@ -48,7 +49,7 @@ export default function ProductModal({ isOpen, onClose, product }) {
         baseId: product.baseId || '', facteur: product.facteur || 1
       });
     } else {
-      setForm(EMPTY_FORM);
+      setForm({ ...EMPTY_FORM, tva: defaultTva });
     }
   }, [product, isOpen]);
 
@@ -65,10 +66,6 @@ export default function ProductModal({ isOpen, onClose, product }) {
   const typeOptions = !form.type || PRODUCT_TYPES.includes(form.type)
     ? PRODUCT_TYPES
     : [form.type, ...PRODUCT_TYPES];
-
-  // Valeurs d'emplacement déjà utilisées, proposées en suggestion
-  const locationSuggestions = (key) =>
-    [...new Set((locations || []).map(l => (l[key] || '').trim()).filter(Boolean))].sort();
 
   const handleNameChange = (value) => {
     setForm(f => ({
@@ -96,14 +93,18 @@ export default function ProductModal({ isOpen, onClose, product }) {
       return;
     }
 
+    // Le prix détail n'est plus saisi : il se déduit du prix revendeur (arrondi). On garde
+    // la valeur déjà enregistrée, ou à défaut le prix revendeur, comme prix de secours.
+    const payload = { ...form, price: Number(form.price) || Number(form.priceRevendeur) || 0 };
+
     setSaving(true);
     try {
       if (isEdit) {
-        await updateProduct(product.id, form);
+        await updateProduct(product.id, payload);
         showToast('Succès', 'Produit modifié');
       } else {
         // Le produit est créé sans stock : le stock entre par un lot (page Lots) ou par un achat
-        await addProduct({ ...form, stock: 0, expiry: '' });
+        await addProduct({ ...payload, stock: 0, expiry: '' });
         showToast('Succès', 'Produit ajouté');
       }
       onClose();
@@ -202,16 +203,6 @@ export default function ProductModal({ isOpen, onClose, product }) {
             className="w-full h-10 px-3 border border-gray-200 rounded-lg text-xs" />
         </div>
         <div>
-          <label className="block text-xs font-medium mb-1.5">Prix vente (Détail) *</label>
-          <input type="number" value={form.price} onChange={(e) => setForm({ ...form, price: Number(e.target.value) })}
-            className="w-full h-10 px-3 border border-gray-200 rounded-lg text-xs" />
-        </div>
-        <div>
-          <label className="block text-xs font-medium mb-1.5">Prix Grossiste</label>
-          <input type="number" value={form.priceGrossiste} onChange={(e) => setForm({ ...form, priceGrossiste: Number(e.target.value) })}
-            className="w-full h-10 px-3 border border-gray-200 rounded-lg text-xs" />
-        </div>
-        <div>
           <label className="block text-xs font-medium mb-1.5">Prix Revendeur</label>
           <input type="number" value={form.priceRevendeur} onChange={(e) => setForm({ ...form, priceRevendeur: Number(e.target.value) })}
             className="w-full h-10 px-3 border border-gray-200 rounded-lg text-xs" />
@@ -237,31 +228,6 @@ export default function ProductModal({ isOpen, onClose, product }) {
             placeholder={`Calculé : ${Math.round(roundToNearestThousand(form.priceRevendeur || form.price) * 0.90)}`}
             onChange={(e) => setForm({ ...form, priceDiscount10: e.target.value === '' ? 0 : Number(e.target.value) })}
             className="w-full h-10 px-3 border border-orange-200 bg-orange-50 rounded-lg text-xs" />
-        </div>
-
-        {/* EMPLACEMENT : Pièce > Équipement > Niveau > Case */}
-        <div className="col-span-2">
-          <label className="block text-xs font-medium mb-1.5">Emplacement</label>
-          <div className="grid grid-cols-2 gap-3">
-            {LOCATION_LEVELS.map(level => (
-              <div key={level.key}>
-                <span className="block text-[10px] uppercase tracking-wider text-gray-400 mb-1">{level.label}</span>
-                <input
-                  list={`prod-loc-${level.key}`}
-                  placeholder={level.placeholder}
-                  value={form[level.key] || ''}
-                  onChange={(e) => setForm({ ...form, [level.key]: e.target.value })}
-                  className="w-full h-10 px-3 border border-gray-200 rounded-lg text-xs"
-                />
-                <datalist id={`prod-loc-${level.key}`}>
-                  {locationSuggestions(level.key).map(v => <option key={v} value={v} />)}
-                </datalist>
-              </div>
-            ))}
-          </div>
-          <div className="mt-2 px-3 py-2 bg-emerald-100 text-emerald-700 text-xs rounded-lg font-semibold">
-            {formatEmplacement(form)}
-          </div>
         </div>
 
         {/* STOCK PARTAGÉ : même produit vendu sous un autre conditionnement */}
@@ -309,7 +275,7 @@ export default function ProductModal({ isOpen, onClose, product }) {
 
         {/* Le stock et la péremption ne se saisissent plus ici */}
         <div className="col-span-2 px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg text-[11px] text-gray-500">
-          Le stock et la date de péremption se saisissent par <strong>lot</strong> : page <strong>Lots</strong>, ou directement dans un <strong>achat</strong>.
+          Le stock, la date de péremption et l'<strong>emplacement</strong> se saisissent par <strong>lot</strong> : page <strong>Lots</strong>, ou directement dans un <strong>achat</strong>.
         </div>
 
       </div>

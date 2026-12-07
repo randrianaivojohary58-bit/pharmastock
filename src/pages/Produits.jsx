@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Plus, Edit, Trash2, Upload, FileDown, PackagePlus, ClipboardCheck } from 'lucide-react';
-import { useData } from '../context/DataContext';
+import { useData, productLocations } from '../context/DataContext';
 import { useToast } from '../context/ToastContext';
 import { friendlyDeleteError } from '../utils/Errors';
 import PageHeader from '../components/common/PageHeader';
@@ -12,7 +12,6 @@ import QuickInventoryModal from '../components/modals/QuickInventoryModal';
 import ExportCatalogueModal from '../components/modals/ExportCatalogueModal';
 import ConfirmModal from '../components/common/ConfirmModal';
 import { formatMoney } from '../utils/format';
-import { formatEmplacement } from '../utils/emplacement';
 import { PRODUCT_TYPES } from '../utils/productTypes';
 import { typeColor, getPromoInfo } from '../utils/productDisplay';
 import { PRICE_TIERS, getPriceForTier } from '../utils/pricing';
@@ -263,7 +262,7 @@ export default function Produits() {
                         );
                       })()}
                     </td>
-                    <td className="px-4 py-3 bg-sky-50 text-sky-800 font-medium">{formatEmplacement(p)}</td>
+                    <td className="px-4 py-3 bg-sky-50 text-sky-800 font-medium">{productLocations(p).join(' · ') || '—'}</td>
                     <td className="px-4 py-3">
                       <div className="flex justify-center gap-1">
                         <button
