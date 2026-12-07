@@ -9,27 +9,27 @@ import { roundToNearestThousand } from '../../utils/pricing';
 
 const CONDS = ['Chassie (carton)', 'Boîte', 'Flacon', 'Tube', 'Sachet', 'Ampoule', 'Pot', 'Blister', 'Étui'];
 
+// Taux de majoration en cascade depuis le prix revendeur
+const RATE_5 = 0.10;   // mahasoa vaovao = revendeur × 1.10
+const RATE_10 = 0.21;  // salfa vohema   = revendeur × 1.21
+
 const EMPTY_FORM = {
   code: '', name: '', type: PRODUCT_TYPES[0], conditionnement: 'Boîte',
   category: '', tva: 0, buyPrice: 0, price: 0, priceGrossiste: 0, priceRevendeur: 0, priceDiscount5: 0, priceDiscount10: 0,
   rayon: '', allee: '', etagere: '', casier: '',
-  baseId: '', facteur: 1   // stock partagé avec une autre fiche (ex. boîte de 100 → fiche « pièce »)
+  baseId: '', facteur: 1
 };
 
 export default function ProductModal({ isOpen, onClose, product }) {
   const { products, settings, addProduct, updateProduct } = useData();
-  // TVA proposée pour un nouveau produit : le paramètre « TVA par défaut » (0 % si non défini)
   const defaultTva = Number(settings?.tvaRate ?? 0);
   const { showToast } = useToast();
   const isEdit = !!product;
 
   const [form, setForm] = useState(EMPTY_FORM);
-  // Tant que le code n'est pas saisi à la main, il suit le nom automatiquement
   const [codeTouched, setCodeTouched] = useState(false);
-  // Évite d'enregistrer deux fois le même produit (double clic)
   const [saving, setSaving] = useState(false);
 
-  // Vérifier si le code saisi correspond à un produit existant
   const isExistingProduct = !isEdit && products.some(p => p.id === form.code);
 
   useEffect(() => {
@@ -55,14 +55,12 @@ export default function ProductModal({ isOpen, onClose, product }) {
 
   const productNames = [...new Set(products.map(p => p.name))].sort();
 
-  // Fiches pouvant servir de base : ni elles-mêmes, ni une fiche déjà liée à une autre
   const isBaseOfOthers = isEdit && products.some(p => p.baseId === product.id);
   const baseOptions = products
     .filter(p => !p.baseId && p.id !== form.code)
     .sort((a, b) => a.name.localeCompare(b.name));
   const selectedBase = products.find(p => p.id === form.baseId);
 
-  // Si le type du produit n'est plus dans la liste (ex. « Autre »), on l'affiche quand même
   const typeOptions = !form.type || PRODUCT_TYPES.includes(form.type)
     ? PRODUCT_TYPES
     : [form.type, ...PRODUCT_TYPES];
@@ -75,26 +73,32 @@ export default function ProductModal({ isOpen, onClose, product }) {
     }));
   };
 
+  // Changement du prix revendeur : recalcule mahasoa vaovao (+10 %) et salfa vohema (+21 %)
+  const handleRevendeurChange = (value) => {
+    const rev = Number(value) || 0;
+    setForm(f => ({
+      ...f,
+      priceRevendeur: rev,
+      priceDiscount5: Math.round(rev * (1 + RATE_5)),
+      priceDiscount10: Math.round(rev * (1 + RATE_10))
+    }));
+  };
+
   const handleSave = async () => {
     if (saving) return;
     if (!form.code.trim() || !form.name.trim()) {
       showToast('Attention', 'Code et nom requis', 'error');
       return;
     }
-
-    // Le stock et la péremption se gèrent par lot : un code existant ne peut pas être recréé ici
     if (isExistingProduct) {
       showToast('Attention', 'Ce code existe déjà. Pour ajouter du stock, utilisez la page Lots.', 'error');
       return;
     }
-
     if (form.baseId && (!Number.isInteger(Number(form.facteur)) || Number(form.facteur) < 1)) {
       showToast('Attention', 'Le nombre d\'unités de base doit être un entier d\'au moins 1', 'error');
       return;
     }
 
-    // Le prix détail n'est plus saisi : il se déduit du prix revendeur (arrondi). On garde
-    // la valeur déjà enregistrée, ou à défaut le prix revendeur, comme prix de secours.
     const payload = { ...form, price: Number(form.price) || Number(form.priceRevendeur) || 0 };
 
     setSaving(true);
@@ -103,7 +107,6 @@ export default function ProductModal({ isOpen, onClose, product }) {
         await updateProduct(product.id, payload);
         showToast('Succès', 'Produit modifié');
       } else {
-        // Le produit est créé sans stock : le stock entre par un lot (page Lots) ou par un achat
         await addProduct({ ...payload, stock: 0, expiry: '' });
         showToast('Succès', 'Produit ajouté');
       }
@@ -114,6 +117,10 @@ export default function ProductModal({ isOpen, onClose, product }) {
       setSaving(false);
     }
   };
+
+  const revNum = Number(form.priceRevendeur) || 0;
+  const calc5 = Math.round(revNum * (1 + RATE_5));
+  const calc10 = Math.round(revNum * (1 + RATE_10));
 
   return (
     <Modal
@@ -130,7 +137,7 @@ export default function ProductModal({ isOpen, onClose, product }) {
     >
       <div className="grid grid-cols-2 gap-4">
 
-        {/* CHAMP CODE AVEC ALERTE */}
+        {/* CODE */}
         <div>
           <label className="block text-xs font-medium mb-1.5">Code * {!isEdit && <span className="font-normal text-gray-400">(généré depuis le nom)</span>}</label>
           <input
@@ -152,7 +159,7 @@ export default function ProductModal({ isOpen, onClose, product }) {
           )}
         </div>
 
-        {/* CHAMP NOM */}
+        {/* NOM */}
         <div>
           <label className="block text-xs font-medium mb-1.5">Nom * (choisir ou saisir)</label>
           <input
@@ -196,41 +203,60 @@ export default function ProductModal({ isOpen, onClose, product }) {
           </select>
         </div>
 
-        {/* SECTION DES PRIX */}
+        {/* PRIX */}
         <div>
           <label className="block text-xs font-medium mb-1.5">Prix achat *</label>
           <input type="number" value={form.buyPrice} onChange={(e) => setForm({ ...form, buyPrice: Number(e.target.value) })}
             className="w-full h-10 px-3 border border-gray-200 rounded-lg text-xs" />
         </div>
         <div>
-          <label className="block text-xs font-medium mb-1.5">Prix Revendeur</label>
-          <input type="number" value={form.priceRevendeur} onChange={(e) => setForm({ ...form, priceRevendeur: Number(e.target.value) })}
-            className="w-full h-10 px-3 border border-gray-200 rounded-lg text-xs" />
+          <label className="block text-xs font-medium mb-1.5">Prix Revendeur (base de calcul) *</label>
+          <input
+            type="number"
+            value={form.priceRevendeur}
+            onChange={(e) => handleRevendeurChange(e.target.value)}
+            className="w-full h-10 px-3 border border-gray-200 rounded-lg text-xs font-bold"
+          />
           <p className="text-[10px] text-emerald-700 font-semibold mt-1">
-            Détail affiché : {roundToNearestThousand(form.priceRevendeur || form.price).toLocaleString('fr-FR')} Ar (prix revendeur arrondi vers le haut)
+            Détail affiché : {roundToNearestThousand(revNum).toLocaleString('fr-FR')} Ar (revendeur arrondi vers le haut)
           </p>
         </div>
 
+        {/* mahasoa vaovao */}
         <div>
           <label className="block text-xs font-medium mb-1.5">
-            Prix -5 % <span className="font-normal text-gray-400">(vide ou 0 = calculé)</span>
+            Prix mahasoa vaovao <span className="font-normal text-gray-400">(revendeur +10 %)</span>
           </label>
-          <input type="number" value={form.priceDiscount5 || ''}
-            placeholder={`Calculé : ${Math.round(roundToNearestThousand(form.priceRevendeur || form.price) * 0.95)}`}
+          <input
+            type="number"
+            value={form.priceDiscount5 || ''}
             onChange={(e) => setForm({ ...form, priceDiscount5: e.target.value === '' ? 0 : Number(e.target.value) })}
-            className="w-full h-10 px-3 border border-orange-200 bg-orange-50 rounded-lg text-xs" />
-        </div>
-        <div>
-          <label className="block text-xs font-medium mb-1.5">
-            Prix -10 % <span className="font-normal text-gray-400">(vide ou 0 = calculé)</span>
-          </label>
-          <input type="number" value={form.priceDiscount10 || ''}
-            placeholder={`Calculé : ${Math.round(roundToNearestThousand(form.priceRevendeur || form.price) * 0.90)}`}
-            onChange={(e) => setForm({ ...form, priceDiscount10: e.target.value === '' ? 0 : Number(e.target.value) })}
-            className="w-full h-10 px-3 border border-orange-200 bg-orange-50 rounded-lg text-xs" />
+            placeholder={`Calculé : ${calc5}`}
+            className="w-full h-10 px-3 border border-orange-200 bg-orange-50 rounded-lg text-xs font-bold"
+          />
+          <p className="text-[10px] text-orange-600 mt-1">
+            = {revNum.toLocaleString('fr-FR')} × 1.10 = <strong>{calc5.toLocaleString('fr-FR')} Ar</strong>
+          </p>
         </div>
 
-        {/* STOCK PARTAGÉ : même produit vendu sous un autre conditionnement */}
+        {/* salfa vohema */}
+        <div>
+          <label className="block text-xs font-medium mb-1.5">
+            Prix salfa vohema <span className="font-normal text-gray-400">(revendeur +21 %)</span>
+          </label>
+          <input
+            type="number"
+            value={form.priceDiscount10 || ''}
+            onChange={(e) => setForm({ ...form, priceDiscount10: e.target.value === '' ? 0 : Number(e.target.value) })}
+            placeholder={`Calculé : ${calc10}`}
+            className="w-full h-10 px-3 border border-orange-200 bg-orange-50 rounded-lg text-xs font-bold"
+          />
+          <p className="text-[10px] text-orange-600 mt-1">
+            = {revNum.toLocaleString('fr-FR')} × 1.21 = <strong>{calc10.toLocaleString('fr-FR')} Ar</strong>
+          </p>
+        </div>
+
+        {/* STOCK PARTAGÉ */}
         <div className="col-span-2 rounded-lg border border-sky-200 bg-sky-50/60 p-3 space-y-3">
           <div>
             <label className="block text-xs font-medium mb-1.5">Partage le stock d'une autre fiche <span className="font-normal text-gray-400">(optionnel)</span></label>
@@ -267,13 +293,11 @@ export default function ProductModal({ isOpen, onClose, product }) {
               )}
               <p className="text-[10px] text-sky-800 mt-1">
                 Cette fiche n'aura ni stock ni lot propres : son stock = stock de la fiche de base ÷ {form.facteur || 1}.
-                Un achat ou un lot ajouté sur cette fiche augmente automatiquement la fiche de base (× {form.facteur || 1}), et chaque vente de 1 unité retire {form.facteur || 1} unité(s) de la fiche de base (FEFO).
               </p>
             </div>
           )}
         </div>
 
-        {/* Le stock et la péremption ne se saisissent plus ici */}
         <div className="col-span-2 px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg text-[11px] text-gray-500">
           Le stock, la date de péremption et l'<strong>emplacement</strong> se saisissent par <strong>lot</strong> : page <strong>Lots</strong>, ou directement dans un <strong>achat</strong>.
         </div>

@@ -110,12 +110,6 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
     !isFidele ? 'Le paiement à crédit est réservé aux clients fidèles.' :
     overdueSales.length > 0 ? `Ce client a ${overdueSales.length} facture(s) en retard de paiement.` : '';
 
-  // Une proforma ne bloque pas le stock : seul le stock réel (lots) compte.
-  // Le stock n'est retiré qu'à la validation par le caissier ; si un autre client a pris
-  // le produit entre-temps, la proforma est signalée « stock insuffisant » et doit être modifiée.
-
-  // Le formulaire n'est (ré)initialisé qu'à l'ouverture ou au changement de vente,
-  // et une seule fois quand le catalogue est chargé : ajouter un client ne vide plus les lignes.
   const productsReady = products.length > 0;
 
   useEffect(() => {
@@ -143,8 +137,6 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
           const product = products.find(prod => prod.id === p.productId);
           const lotObj = product?.lots.find(lo => lo._db_id === p.lot || lo.id === p.lot);
           const lotId = lotObj ? lotObj.id : (p.lot || '');
-          // Le prix enregistré dans la vente fait foi (prix négocié inclus).
-          // On retrouve le type de prix qui donne exactement ce prix ; sinon c'est un prix négocié.
           const storedPrice = Number(p.price) || 0;
           const defTier = defaultTierForClient(sale.clientType);
           let tier = p.tier || defTier;
@@ -189,7 +181,7 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
       let hasChanged = false;
       const newLines = prev.lines.map(line => {
         if (!line.productId) return line;
-        if (line.tier === 'custom') return line;   // prix négocié : jamais recalculé
+        if (line.tier === 'custom') return line;
         const product = products.find(p => p.id === line.productId);
         if (!product) return line;
         const tier = line.tier || defaultTier;
@@ -216,13 +208,11 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
       const product = products.find(p => p.id === value);
       const lots = product?.lots.filter(l => l.stock > 0).sort((a, b) => expiryKey(a.expiry) - expiryKey(b.expiry)) || [];
       newLines[i].lot = lots[0]?.id || '';
-      // Nouveau produit : un prix négocié ne se reporte pas, on revient au tarif du client
       const tier = (newLines[i].tier && newLines[i].tier !== 'custom') ? newLines[i].tier : defaultTierForClient(clientType);
       newLines[i].tier = tier;
       if (product) newLines[i].price = getPriceForClient(product, clientType, newLines[i].lot, tier);
     }
 
-    // Lot OU tier : recalcule le prix (sauf prix négocié : le montant saisi est conservé)
     if (field === 'lot' || field === 'tier') {
       const product = products.find(p => p.id === newLines[i].productId);
       const tier = field === 'tier' ? value : (newLines[i].tier || defaultTierForClient(clientType));
@@ -231,7 +221,6 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
       }
     }
 
-    // Saisie du prix négocié : la ligne passe en « Prix négocié »
     if (field === 'price') {
       newLines[i].tier = 'custom';
       newLines[i].price = value === '' ? '' : Math.max(0, Number(value) || 0);
@@ -298,7 +287,7 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
     const availableLots = product.lots?.filter(l => l.stock > 0) || [];
     const hasLots = availableLots.length > 0;
 
-    const reserved = 0;               // plus de réservation par les proformas
+    const reserved = 0;
     const available = stock;
 
     const { plan: fefoPlan, missing: fefoMissing, available: lotsTotal } =
@@ -320,15 +309,14 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
   const rest = Math.max(totalTTC - form.paid, 0);
 
   // ----- Espèces : argent reçu, montant encaissé, monnaie à rendre -----
-  const alreadyPaid = isEdit ? (Number(sale?.paid) || 0) : 0;            // déjà encaissé avant ce paiement
-  const dueNow = Math.max(totalTTC - alreadyPaid, 0);                    // reste à payer maintenant
+  const alreadyPaid = isEdit ? (Number(sale?.paid) || 0) : 0;
+  const dueNow = Math.max(totalTTC - alreadyPaid, 0);
   const receivedNum = Number(received) || 0;
-  const portionPaid = Math.max((Number(form.paid) || 0) - alreadyPaid, 0); // encaissé cette fois
+  const portionPaid = Math.max((Number(form.paid) || 0) - alreadyPaid, 0);
   const changeDue = form.payment === 'Espèces' && receivedNum > 0
     ? Math.max(receivedNum - portionPaid, 0)
     : 0;
 
-  // Quand on saisit l'argent reçu, le montant payé suit (plafonné au total à payer)
   useEffect(() => {
     if (form.payment !== 'Espèces' || receivedNum <= 0) return;
     const target = Math.min(alreadyPaid + receivedNum, totalTTC);
@@ -338,7 +326,6 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
   const isCaisseMode = isEdit && isCaissier;
   const canPrintProforma = !isCaisseMode && (!isEdit || sale?.status === 'En attente');
 
-  // Une vente doit contenir au moins un produit avec une quantité supérieure à 0
   const validLinesCount = form.lines.filter(l => l.productId && Number(l.quantity) > 0).length;
   const hasNoProduct = validLinesCount === 0;
   const hasZeroQtyLine = form.lines.some(l => l.productId && !(Number(l.quantity) > 0));
@@ -443,7 +430,6 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
         fidele: newClient.fidele,
         creditDays: newClient.fidele ? Number(newClient.creditDays) || CREDIT_DAYS : CREDIT_DAYS
       });
-      // Le client apparaît tout de suite dans le champ ; les lignes déjà saisies sont conservées
       setForm(prev => ({ ...prev, client: `${created?.name || name} (${created?.type || newClient.type})` }));
       setShowNewClient(false);
       setNewClient({ name: '', type: 'Revendeur', phone: '', fidele: false, creditDays: CREDIT_DAYS });
@@ -569,7 +555,6 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
       }
       if (!validateCredit(totalTTC)) return;
 
-      // Les prix ne sont modifiables qu'à la première validation (stock pas encore déduit)
       const canEditPrices = !sale.stockDeduit;
       if (canEditPrices) {
         const bad = form.lines.find(l => l.productId && !(Number(l.price) > 0));
@@ -627,7 +612,6 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
     }
   };
 
-  // Retourne le label d'un tier (pour l'affichage du récap)
   const tierLabel = (id) => {
     if (id === 'custom') return 'Prix négocié';
     const t = PRICE_TIERS.find(x => x.id === id);
@@ -761,7 +745,6 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
                   autoFocus
                 />
 
-                {/* Reste à payer affiché sous le montant, avec un raccourci pour tout solder */}
                 <div className="mt-1.5 flex items-center justify-between gap-2">
                   <span className={`text-[11px] font-bold ${rest > 0.5 ? 'text-orange-600' : 'text-emerald-700'}`}>
                     {rest > 0.5 ? `Reste à payer : ${formatMoney(rest)}` : 'Entièrement payé'}
@@ -811,24 +794,6 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
                   )}
                 </>
               )}
-
-              <div>
-                <label className="block text-xs font-medium mb-2">Remise (%)</label>
-                <input
-                  type="number" min={0} max={100} step="0.5"
-                  value={form.remise}
-                  onChange={(e) => setForm({ ...form, remise: e.target.value === '' ? '' : Number(e.target.value) })}
-                  className="w-full h-10 px-3 border border-gray-200 rounded-lg text-xs font-bold text-orange-600 focus:ring-2 focus:ring-orange-400 outline-none"
-                />
-              </div>
-              <div className="flex items-end">
-                <div className={`w-full h-10 px-3 rounded-lg border text-xs flex items-center justify-between ${
-                  remiseAmount > 0 ? 'bg-orange-50 border-orange-200 text-orange-700' : 'bg-gray-50 border-gray-200 text-gray-400'
-                }`}>
-                  <span>Remise accordée (HT)</span>
-                  <strong>- {formatMoney(remiseAmount)}</strong>
-                </div>
-              </div>
 
               {isCredit && (
                 <div className={`col-span-2 rounded-xl border p-3 space-y-3 ${
@@ -900,7 +865,6 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
               <button onClick={addLine} className="text-xs text-emerald-600 font-semibold hover:underline">+ Ajouter ligne</button>
             )}
           </div>
-          {/* Titres des colonnes */}
           <div className="grid grid-cols-12 gap-4 px-0.5 pb-2 mb-3 border-b border-gray-200 text-[10px] font-bold uppercase tracking-wide text-gray-500">
             <div className="col-span-3">Produit</div>
             <div className="col-span-3">Lot (FEFO)</div>
@@ -923,7 +887,6 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
               const typedText = line.productText ?? (product ? productLabel(product) : '');
 
               if (isCaisseMode) {
-                // Prix modifiable à la caisse seulement avant la 1re validation (stock pas encore déduit)
                 const canEditPrice = !sale?.stockDeduit;
                 const caisseRetail = product ? getPriceForTier(product, 'retail') : 0;
                 const unit = Number(line.price) || 0;
@@ -1000,19 +963,17 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
                 );
               }
 
-              // Prix de référence pour afficher l'économie éventuelle
               const retailPrice = product ? getPriceForTier(product, 'retail') : 0;
               const currentTierLabel = tierLabel(line.tier);
               const isCustom = line.tier === 'custom';
               const buyPrice = product ? (Number(product.buyPrice) || 0) : 0;
               const negoPrice = Number(line.price) || 0;
-              const negoDiff = retailPrice - negoPrice;                       // > 0 : remise accordée
+              const negoDiff = retailPrice - negoPrice;
               const negoPct = retailPrice > 0 ? (negoDiff / retailPrice) * 100 : 0;
               const belowCost = isCustom && buyPrice > 0 && negoPrice > 0 && negoPrice < buyPrice;
 
               return (
                 <div key={i} className="grid grid-cols-12 gap-4 items-start">
-                  {/* Produit */}
                   <div className="col-span-3 relative">
                     <input
                       list={`sale-products-${i}`}
@@ -1046,7 +1007,6 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
                     )}
                   </div>
 
-                  {/* Lot FEFO */}
                   <div className="col-span-3">
                     {product && !info.hasLots ? (
                       <div className="w-full h-10 px-3 border border-red-200 bg-red-50 rounded-lg text-[10px] text-red-600 font-bold flex items-center gap-1">
@@ -1128,7 +1088,6 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
                     )}
                   </div>
 
-                  {/* Quantité */}
                   <div className="col-span-1">
                     <input
                       type="number"
@@ -1147,7 +1106,6 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
                     )}
                   </div>
 
-                  {/* Type de prix + prix unitaire + total */}
                   <div className="col-span-3">
                     <select
                       value={line.tier || 'retail'}
@@ -1255,111 +1213,134 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
           </div>
         )}
 
-        {/* Client : dernier champ à remplir (les prix se recalculent selon le type du client) */}
+        {/* ============================================================ */}
+        {/* CLIENT + REMISE : placés EN BAS du formulaire                 */}
+        {/* (juste après les messages d'erreur, avant le récapitulatif)   */}
+        {/* ============================================================ */}
         {!isCaisseMode && (
-          <div className="max-w-xl">
-            <div>
-              <div className="flex items-center justify-between mb-2">
-                <label className="block text-xs font-medium">Client *</label>
-                <button
-                  type="button"
-                  onClick={() => setShowNewClient(v => !v)}
-                  className="text-[11px] font-semibold text-emerald-700 hover:text-emerald-800 flex items-center gap-1"
-                >
-                  {showNewClient ? <><X className="w-3 h-3" /> Annuler</> : <><Plus className="w-3 h-3" /> Nouveau client</>}
-                </button>
-              </div>
-              <input
-                list="sale-clients"
-                value={form.client}
-                onChange={(e) => setForm({ ...form, client: e.target.value })}
-                placeholder="Rechercher ou sélectionner un client..."
-                autoComplete="off"
-                className={`w-full h-10 px-3 border rounded-lg text-xs ${
-                  form.client && !selectedClient ? 'border-red-300 bg-red-50' : 'border-gray-200'
-                }`}
-              />
-              <datalist id="sale-clients">
-                {clientOptions.map(name => <option key={name} value={name} />)}
-              </datalist>
-              {form.client && !selectedClient && (
-                <div className="mt-1 text-[10px] text-red-600">Choisissez un client dans la liste.</div>
-              )}
-
-              {showNewClient && (
-                <div className="mt-2 rounded-lg border border-emerald-200 bg-emerald-50/60 p-3 space-y-2">
-                  <p className="text-[11px] font-semibold text-emerald-800">Créer un nouveau client</p>
-                  <input
-                    value={newClient.name}
-                    onChange={(e) => setNewClient(n => ({ ...n, name: e.target.value }))}
-                    placeholder="Nom du client *"
-                    className="w-full h-9 px-3 border border-emerald-200 rounded-lg text-xs"
-                  />
-                  <div className="grid grid-cols-2 gap-2">
-                    <select
-                      value={newClient.type}
-                      onChange={(e) => setNewClient(n => ({ ...n, type: e.target.value }))}
-                      className="h-9 px-2 border border-emerald-200 rounded-lg text-xs"
-                    >
-                      {CLIENT_TYPES.map(t => <option key={t}>{t}</option>)}
-                    </select>
-                    <input
-                      value={newClient.phone}
-                      onChange={(e) => setNewClient(n => ({ ...n, phone: e.target.value }))}
-                      placeholder="Téléphone"
-                      className="h-9 px-3 border border-emerald-200 rounded-lg text-xs"
-                    />
-                  </div>
-                  <label className="flex items-center gap-2 text-[11px] text-gray-700">
-                    <input
-                      type="checkbox"
-                      checked={newClient.fidele}
-                      onChange={(e) => setNewClient(n => ({ ...n, fidele: e.target.checked }))}
-                      className="w-4 h-4 accent-emerald-600"
-                    />
-                    Client fidèle
-                  </label>
-                  {newClient.fidele && (
-                    <div className="flex items-center gap-2 text-[11px]">
-                      <label className="text-gray-700">Délai de crédit</label>
-                      <input
-                        type="number"
-                        min={1}
-                        max={365}
-                        value={newClient.creditDays ?? CREDIT_DAYS}
-                        onChange={(e) => setNewClient(n => ({ ...n, creditDays: Number(e.target.value) || CREDIT_DAYS }))}
-                        className="w-20 h-8 px-2 border border-emerald-200 rounded-lg text-xs text-center font-bold bg-white"
-                      />
-                      <span className="text-gray-600">jours</span>
-                    </div>
-                  )}
-                  <div className="flex justify-end gap-2 pt-1">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowNewClient(false);
-                        setNewClient({ name: '', type: 'Revendeur', phone: '', fidele: false, creditDays: CREDIT_DAYS });
-                      }}
-                      className="px-3 py-1.5 border border-gray-200 rounded-lg text-[11px]"
-                    >
-                      Annuler
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleCreateClient}
-                      disabled={creatingClient || !newClient.name.trim()}
-                      className={`px-3 py-1.5 rounded-lg text-[11px] font-semibold text-white ${
-                        creatingClient || !newClient.name.trim()
-                          ? 'bg-gray-300 cursor-not-allowed'
-                          : 'bg-emerald-600 hover:bg-emerald-700'
-                      }`}
-                    >
-                      {creatingClient ? 'Création…' : 'Créer et sélectionner'}
-                    </button>
-                  </div>
+          <div className="max-w-3xl">
+            <div className="grid grid-cols-2 gap-4">
+              {/* Champ Client */}
+              <div>
+                <div className="flex items-center justify-between mb-2">
+                  <label className="block text-xs font-medium">Client *</label>
+                  <button
+                    type="button"
+                    onClick={() => setShowNewClient(v => !v)}
+                    className="text-[11px] font-semibold text-emerald-700 hover:text-emerald-800 flex items-center gap-1"
+                  >
+                    {showNewClient ? <><X className="w-3 h-3" /> Annuler</> : <><Plus className="w-3 h-3" /> Nouveau client</>}
+                  </button>
                 </div>
-              )}
+                <input
+                  list="sale-clients"
+                  value={form.client}
+                  onChange={(e) => setForm({ ...form, client: e.target.value })}
+                  placeholder="Rechercher ou sélectionner un client..."
+                  autoComplete="off"
+                  className={`w-full h-10 px-3 border rounded-lg text-xs ${
+                    form.client && !selectedClient ? 'border-red-300 bg-red-50' : 'border-gray-200'
+                  }`}
+                />
+                <datalist id="sale-clients">
+                  {clientOptions.map(name => <option key={name} value={name} />)}
+                </datalist>
+                {form.client && !selectedClient && (
+                  <div className="mt-1 text-[10px] text-red-600">Choisissez un client dans la liste.</div>
+                )}
+              </div>
+
+              {/* Champ Remise (%) */}
+              <div>
+                <label className="block text-xs font-medium mb-2">Remise (%)</label>
+                <input
+                  type="number" min={0} max={100} step="0.5"
+                  value={form.remise}
+                  onChange={(e) => setForm({ ...form, remise: e.target.value === '' ? '' : Number(e.target.value) })}
+                  className="w-full h-10 px-3 border border-gray-200 rounded-lg text-xs font-bold text-orange-600 focus:ring-2 focus:ring-orange-400 outline-none"
+                />
+                <div className={`mt-1.5 text-[11px] flex items-center justify-between ${
+                  remiseAmount > 0 ? 'text-orange-700' : 'text-gray-400'
+                }`}>
+                  <span>Remise accordée (HT)</span>
+                  <strong>- {formatMoney(remiseAmount)}</strong>
+                </div>
+              </div>
             </div>
+
+            {showNewClient && (
+              <div className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50/60 p-3 space-y-2">
+                <p className="text-[11px] font-semibold text-emerald-800">Créer un nouveau client</p>
+                <input
+                  value={newClient.name}
+                  onChange={(e) => setNewClient(n => ({ ...n, name: e.target.value }))}
+                  placeholder="Nom du client *"
+                  className="w-full h-9 px-3 border border-emerald-200 rounded-lg text-xs"
+                />
+                <div className="grid grid-cols-2 gap-2">
+                  <select
+                    value={newClient.type}
+                    onChange={(e) => setNewClient(n => ({ ...n, type: e.target.value }))}
+                    className="h-9 px-2 border border-emerald-200 rounded-lg text-xs"
+                  >
+                    {CLIENT_TYPES.map(t => <option key={t}>{t}</option>)}
+                  </select>
+                  <input
+                    value={newClient.phone}
+                    onChange={(e) => setNewClient(n => ({ ...n, phone: e.target.value }))}
+                    placeholder="Téléphone"
+                    className="h-9 px-3 border border-emerald-200 rounded-lg text-xs"
+                  />
+                </div>
+                <label className="flex items-center gap-2 text-[11px] text-gray-700">
+                  <input
+                    type="checkbox"
+                    checked={newClient.fidele}
+                    onChange={(e) => setNewClient(n => ({ ...n, fidele: e.target.checked }))}
+                    className="w-4 h-4 accent-emerald-600"
+                  />
+                  Client fidèle
+                </label>
+                {newClient.fidele && (
+                  <div className="flex items-center gap-2 text-[11px]">
+                    <label className="text-gray-700">Délai de crédit</label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={365}
+                      value={newClient.creditDays ?? CREDIT_DAYS}
+                      onChange={(e) => setNewClient(n => ({ ...n, creditDays: Number(e.target.value) || CREDIT_DAYS }))}
+                      className="w-20 h-8 px-2 border border-emerald-200 rounded-lg text-xs text-center font-bold bg-white"
+                    />
+                    <span className="text-gray-600">jours</span>
+                  </div>
+                )}
+                <div className="flex justify-end gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowNewClient(false);
+                      setNewClient({ name: '', type: 'Revendeur', phone: '', fidele: false, creditDays: CREDIT_DAYS });
+                    }}
+                    className="px-3 py-1.5 border border-gray-200 rounded-lg text-[11px]"
+                  >
+                    Annuler
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleCreateClient}
+                    disabled={creatingClient || !newClient.name.trim()}
+                    className={`px-3 py-1.5 rounded-lg text-[11px] font-semibold text-white ${
+                      creatingClient || !newClient.name.trim()
+                        ? 'bg-gray-300 cursor-not-allowed'
+                        : 'bg-emerald-600 hover:bg-emerald-700'
+                    }`}
+                  >
+                    {creatingClient ? 'Création…' : 'Créer et sélectionner'}
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         )}
 

@@ -19,8 +19,8 @@ import { PRICE_TIERS, getPriceForTier } from '../utils/pricing';
 // Titres courts des 4 niveaux de prix
 const TIER_LABELS = {
   revendeur: 'Revendeur',
-  discount5: '-5 %',
-  discount10: '-10 %',
+  discount5: 'mahasoa vaovao',
+  discount10: 'salfa vohemar',
   retail: 'Détail'
 };
 
@@ -114,7 +114,7 @@ export default function Produits() {
                 <th className="px-4 py-3 text-left font-bold text-white">Prix achat</th>
                 <th className="px-4 py-3 text-left font-bold text-white">TVA</th>
 
-                {/* 4 niveaux de prix : Revendeur | -5 % | -10 % | Détail */}
+                {/* 4 niveaux de prix : Revendeur | mahasoa vaovao | salfa vohema | Détail */}
                 {PRICE_TIERS.map(t => {
                   const isDiscount = t.id === 'discount5' || t.id === 'discount10';
                   return (
