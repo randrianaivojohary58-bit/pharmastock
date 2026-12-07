@@ -92,12 +92,12 @@ export default function Achats() {
 
       <SearchBox value={search} onSearch={setSearch} placeholder="Rechercher un achat..." />
 
-      <div className="bg-white rounded-2xl border border-emerald-100 shadow-sm overflow-hidden">
-        <div className="overflow-x-auto">
+      <div className="bg-white rounded-2xl border border-emerald-100 shadow-sm">
+        <div>
           <table className="w-full text-xs">
-            <thead className="bg-emerald-600">
+            <thead className="sticky top-0 z-20 bg-emerald-600">
               <tr>
-                <th className="px-4 py-3 text-left font-bold text-white">N° Facture</th>
+                <th className="px-4 py-3 text-left font-bold text-white rounded-tl-2xl">N° Facture</th>
                 <th className="px-4 py-3 text-left font-bold text-white">Date</th>
                 <th className="px-4 py-3 text-left font-bold text-white">Fournisseur</th>
                 <th className="px-4 py-3 text-left font-bold text-white">Produits</th>
@@ -107,7 +107,7 @@ export default function Achats() {
                 <th className="px-4 py-3 text-left font-bold text-white">Total TTC</th>
                 <th className="px-4 py-3 text-left font-bold text-white">Utilisateur</th>
                 <th className="px-4 py-3 text-left font-bold text-white">Statut</th>
-                <th className="px-4 py-3 text-center font-bold text-white">Actions</th>
+                <th className="px-4 py-3 text-center font-bold text-white rounded-tr-2xl">Actions</th>
               </tr>
             </thead>
             <tbody>

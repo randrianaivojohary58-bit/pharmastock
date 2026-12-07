@@ -177,20 +177,20 @@ export default function Caisse() {
         </SearchBox>
       </div>
 
-      <div className="bg-white rounded-2xl border border-emerald-100 shadow-sm overflow-hidden">
-        <div className="overflow-x-auto">
+      <div className="bg-white rounded-2xl border border-emerald-100 shadow-sm">
+        <div>
 
           {/* ===== À ENCAISSER ===== */}
           {tab === 'pending' && (
             <table className="w-full text-xs">
-              <thead className="bg-emerald-600">
+              <thead className="sticky top-0 z-20 bg-emerald-600">
                 <tr>
-                  <th className={TH}>Facture</th>
+                  <th className={`${TH} rounded-tl-2xl`}>Facture</th>
                   <th className={TH}>Date</th>
                   <th className={TH}>Client</th>
                   <th className={TH}>Magasinier</th>
                   <th className={TH_R}>Total</th>
-                  <th className="px-4 py-3 text-center font-bold text-white">Action</th>
+                  <th className="px-4 py-3 text-center font-bold text-white rounded-tr-2xl">Action</th>
                 </tr>
               </thead>
               <tbody>
@@ -245,15 +245,15 @@ export default function Caisse() {
           {/* ===== CRÉDITS ===== */}
           {tab === 'credit' && (
             <table className="w-full text-xs">
-              <thead className="bg-emerald-600">
+              <thead className="sticky top-0 z-20 bg-emerald-600">
                 <tr>
-                  <th className={TH}>Facture</th>
+                  <th className={`${TH} rounded-tl-2xl`}>Facture</th>
                   <th className={TH}>Client</th>
                   <th className={TH_R}>Total</th>
                   <th className={TH_R}>Payé</th>
                   <th className={TH_R}>Reste à payer</th>
                   <th className={TH}>Échéance</th>
-                  <th className="px-4 py-3 text-center font-bold text-white">Action</th>
+                  <th className="px-4 py-3 text-center font-bold text-white rounded-tr-2xl">Action</th>
                 </tr>
               </thead>
               <tbody>
@@ -297,14 +297,14 @@ export default function Caisse() {
           {/* ===== HISTORIQUE ===== */}
           {tab === 'paid' && (
             <table className="w-full text-xs">
-              <thead className="bg-emerald-600">
+              <thead className="sticky top-0 z-20 bg-emerald-600">
                 <tr>
-                  <th className={TH}>Facture</th>
+                  <th className={`${TH} rounded-tl-2xl`}>Facture</th>
                   <th className={TH}>Date</th>
                   <th className={TH}>Client</th>
                   <th className={TH}>Encaissé par</th>
                   <th className={TH_R}>Total</th>
-                  <th className="px-4 py-3 text-center font-bold text-white">Documents</th>
+                  <th className="px-4 py-3 text-center font-bold text-white rounded-tr-2xl">Documents</th>
                 </tr>
               </thead>
               <tbody>

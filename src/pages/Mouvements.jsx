@@ -46,17 +46,17 @@ export default function Mouvements() {
 
       <SearchBox value={search} onSearch={setSearch} placeholder="Rechercher un mouvement (produit, référence, lot...)" />
 
-      <div className="bg-white rounded-2xl border border-emerald-100 shadow-sm overflow-hidden">
-        <div className="overflow-x-auto">
+      <div className="bg-white rounded-2xl border border-emerald-100 shadow-sm">
+        <div>
           <table className="w-full text-xs">
-            <thead className="bg-emerald-600">
+            <thead className="sticky top-0 z-20 bg-emerald-600">
               <tr>
-                <th className="px-4 py-3 text-left font-bold text-white">Date</th>
+                <th className="px-4 py-3 text-left font-bold text-white rounded-tl-2xl">Date</th>
                 <th className="px-4 py-3 text-left font-bold text-white">Type</th>
                 <th className="px-4 py-3 text-left font-bold text-white">Produit</th>
                 <th className="px-4 py-3 text-left font-bold text-white">Lot</th>
                 <th className="px-4 py-3 text-left font-bold text-white">Quantité</th>
-                <th className="px-4 py-3 text-left font-bold text-white">Référence</th>
+                <th className="px-4 py-3 text-left font-bold text-white rounded-tr-2xl">Référence</th>
               </tr>
             </thead>
             <tbody>

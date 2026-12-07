@@ -39,17 +39,17 @@ export default function Creances() {
         </div>
       </div>
 
-      <div className="bg-white rounded-2xl border border-emerald-100 shadow-sm overflow-hidden">
-        <div className="overflow-x-auto">
+      <div className="bg-white rounded-2xl border border-emerald-100 shadow-sm">
+        <div>
           <table className="w-full text-xs">
-            <thead className="bg-emerald-600">
+            <thead className="sticky top-0 z-20 bg-emerald-600">
               <tr>
-                <th className="px-4 py-3 text-left font-bold text-white">Client</th>
+                <th className="px-4 py-3 text-left font-bold text-white rounded-tl-2xl">Client</th>
                 <th className="px-4 py-3 text-left font-bold text-white">Facture</th>
                 <th className="px-4 py-3 text-left font-bold text-white">Montant</th>
                 <th className="px-4 py-3 text-left font-bold text-white">Échéance</th>
                 <th className="px-4 py-3 text-left font-bold text-white">Statut</th>
-                <th className="px-4 py-3 text-center font-bold text-white">Actions</th>
+                <th className="px-4 py-3 text-center font-bold text-white rounded-tr-2xl">Actions</th>
               </tr>
             </thead>
             <tbody>

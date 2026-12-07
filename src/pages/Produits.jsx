@@ -102,12 +102,12 @@ export default function Produits() {
         </select>
       </SearchBox>
 
-      <div className="bg-white rounded-2xl border border-emerald-100 shadow-sm overflow-hidden">
-        <div className="overflow-x-auto">
+      <div className="bg-white rounded-2xl border border-emerald-100 shadow-sm">
+        <div>
           <table className="w-full text-xs">
-            <thead className="bg-emerald-600">
+            <thead className="sticky top-0 z-20 bg-emerald-600">
               <tr>
-                <th className="px-4 py-3 text-left font-bold text-white">Code</th>
+                <th className="px-4 py-3 text-left font-bold text-white rounded-tl-2xl">Code</th>
                 <th className="px-4 py-3 text-left font-bold text-white">Produit</th>
                 <th className="px-4 py-3 text-left font-bold text-white">Type</th>
                 <th className="px-4 py-3 text-left font-bold text-white">Cond.</th>
@@ -142,7 +142,7 @@ export default function Produits() {
                 </th>
                 <th className="px-4 py-3 text-left font-bold text-orange-800 bg-orange-100" title="Modifiable depuis la page Lots">Promo</th>
                 <th className="px-4 py-3 text-left font-bold text-sky-800 bg-sky-100" title="Modifiable depuis la page Lots">Emplacement</th>
-                <th className="px-4 py-3 text-center font-bold text-white">Actions</th>
+                <th className="px-4 py-3 text-center font-bold text-white rounded-tr-2xl">Actions</th>
               </tr>
             </thead>
             <tbody>

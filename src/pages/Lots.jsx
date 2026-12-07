@@ -57,6 +57,9 @@ export default function Lots() {
     }
   };
 
+  // Classes communes de l'en-tête : collé en haut pendant le défilement de la page
+  const th = 'sticky top-0 z-20 bg-emerald-600 px-4 py-3 font-bold text-white';
+
   return (
     <div>
       <PageHeader
@@ -72,20 +75,20 @@ export default function Lots() {
 
       <SearchBox value={search} onSearch={setSearch} placeholder="Rechercher un lot..." />
 
-      <div className="bg-white rounded-2xl border border-emerald-100 shadow-sm overflow-hidden">
-        <div className="overflow-auto max-h-[70vh]">
+      {/* Pas d'overflow ici, sinon le sticky ne suit plus la page */}
+      <div className="bg-white rounded-2xl border border-emerald-100 shadow-sm">
+        <div>
           <table className="w-full text-xs">
             <thead>
               <tr>
-                <th className="sticky top-0 z-10 bg-emerald-600 px-4 py-3 text-left font-bold text-white">Lot</th>
-                <th className="sticky top-0 z-10 bg-emerald-600 px-4 py-3 text-left font-bold text-white">Produit</th>
-                <th className="sticky top-0 z-10 bg-emerald-600 px-4 py-3 text-left font-bold text-white">Emplacement</th>
-                <th className="sticky top-0 z-10 bg-emerald-600 px-4 py-3 text-left font-bold text-white">Quantité</th>
-                <th className="sticky top-0 z-10 bg-emerald-600 px-4 py-3 text-left font-bold text-white">Expiration</th>
-                {/* 👇 NOUVELLE COLONNE JOURS RESTANTS */}
-                <th className="sticky top-0 z-10 bg-emerald-600 px-4 py-3 text-left font-bold text-white">Jours restants</th>
-                <th className="sticky top-0 z-10 bg-emerald-600 px-4 py-3 text-left font-bold text-white">Statut</th>
-                <th className="sticky top-0 z-10 bg-emerald-600 px-4 py-3 text-center font-bold text-white">Actions</th>
+                <th className={`${th} text-left rounded-tl-2xl`}>Lot</th>
+                <th className={`${th} text-left`}>Produit</th>
+                <th className={`${th} text-left`}>Emplacement</th>
+                <th className={`${th} text-left`}>Quantité</th>
+                <th className={`${th} text-left`}>Expiration</th>
+                <th className={`${th} text-left`}>Jours restants</th>
+                <th className={`${th} text-left`}>Statut</th>
+                <th className={`${th} text-center rounded-tr-2xl`}>Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -94,7 +97,7 @@ export default function Lots() {
                 const st = hasExpiry ? expiryStatus(lot.expiry) : { label: 'Sans péremption', color: 'text-gray-400' };
                 // Calcul des jours restants (aucun pour un produit sans péremption)
                 const daysLeft = hasExpiry ? Math.ceil((new Date(lot.expiry) - new Date()) / (1000 * 60 * 60 * 24)) : null;
-                
+
                 return (
                   <tr key={idx} className="border-t border-emerald-100 odd:bg-white even:bg-emerald-50/40 hover:bg-emerald-100/60 transition-colors">
                     <td className="px-4 py-3 font-mono text-emerald-700 font-bold">
@@ -117,7 +120,6 @@ export default function Lots() {
                       ))}
                     </td>
                     <td className={`px-4 py-3 ${st.color}`}>{hasExpiry ? formatDate(lot.expiry) : '—'}</td>
-                    {/* 👇 NOUVELLE VALEUR JOURS RESTANTS */}
                     <td className="px-4 py-3">
                       <span className={`px-2 py-1 rounded-lg text-[10px] font-bold ${
                         daysLeft === null ? 'bg-gray-100 text-gray-500' :
