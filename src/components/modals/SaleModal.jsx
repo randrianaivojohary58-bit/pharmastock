@@ -1,5 +1,6 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import Modal from './Modal';
+import SaleLine from './SaleLine';
 import { useData } from '../../context/DataContext';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
@@ -19,24 +20,8 @@ const getPriceForClient = (product, clientType, lotId, tierId) => {
   return applyPromo(getPriceForTier(product, tier), getLotPromo(product, lotId));
 };
 
-// ===== Helpers jours restants =====
-const daysLeftOf = (expiry) => {
-  if (!expiry) return null;
-  return Math.ceil((new Date(expiry) - new Date()) / (1000 * 60 * 60 * 24));
-};
-
-const daysBadgeClass = (d) => {
-  if (d === null) return 'bg-gray-100 text-gray-500';
-  if (d < 0) return 'bg-red-100 text-red-700';
-  if (d <= 30) return 'bg-red-50 text-red-600';
-  if (d <= 90) return 'bg-orange-100 text-orange-700';
-  return 'bg-emerald-100 text-emerald-700';
-};
-
-// Un lot sans date de péremption (coton, compresses…) passe en dernier dans le FEFO
 const expiryKey = (e) => (e ? new Date(e).getTime() : 8.64e15);
 
-// Plan FEFO
 const computeFefoPlan = (product, selectedLotId, quantity) => {
   if (!product) return { plan: [], missing: quantity, available: 0 };
   const lotsWithStock = (product.lots || [])
@@ -61,7 +46,6 @@ const computeFefoPlan = (product, selectedLotId, quantity) => {
 const CLIENT_TYPES = ['Pharmacie', 'Clinique', 'Hôpital', 'Revendeur', 'Grossiste', 'Particulier'];
 const CREDIT_PRESETS = [15, 30, 45, 60];
 
-// La ligne par défaut porte un tier
 const newLine = () => ({ productId: '', lot: '', quantity: 1, tier: 'retail', price: 0 });
 
 export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCredit = false }) {
@@ -74,7 +58,6 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
   const isCaissier = profile?.roleKey === 'caissier';
 
   const [docType, setDocType] = useState('Facture');
-  // Argent remis par le client (espèces) : sert à calculer la monnaie à rendre
   const [received, setReceived] = useState('');
   useEffect(() => { setReceived(''); }, [sale, isOpen]);
 
@@ -92,6 +75,8 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
     echeance: '',
     lines: []
   });
+
+  const productTextTimers = useRef({});
 
   const clientOptions = clients.map(c => `${c.name} (${c.type})`);
   const selectedClientName = form.client.split(' (')[0];
@@ -173,7 +158,6 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sale, isOpen, productsReady, isMagasinier, startAsCredit]);
 
-  // Recalcule les prix quand le client change (tier par défaut + prix)
   useEffect(() => {
     if (!clientType) return;
     const defaultTier = defaultTierForClient(clientType);
@@ -196,78 +180,96 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
     });
   }, [clientType, products]);
 
-  const addLine = () => setForm({ ...form, lines: [...form.lines, newLine()] });
-  const removeLine = (i) => form.lines.length > 1 &&
-    setForm({ ...form, lines: form.lines.filter((_, idx) => idx !== i) });
+  const addLine = useCallback(() => {
+    setForm(prev => ({ ...prev, lines: [...prev.lines, newLine()] }));
+  }, []);
 
-  const updateLine = (i, field, value) => {
-    const newLines = [...form.lines];
-    newLines[i] = { ...newLines[i], [field]: value };
-
-    if (field === 'productId') {
-      const product = products.find(p => p.id === value);
-      const lots = product?.lots.filter(l => l.stock > 0).sort((a, b) => expiryKey(a.expiry) - expiryKey(b.expiry)) || [];
-      newLines[i].lot = lots[0]?.id || '';
-      const tier = (newLines[i].tier && newLines[i].tier !== 'custom') ? newLines[i].tier : defaultTierForClient(clientType);
-      newLines[i].tier = tier;
-      if (product) newLines[i].price = getPriceForClient(product, clientType, newLines[i].lot, tier);
-    }
-
-    if (field === 'lot' || field === 'tier') {
-      const product = products.find(p => p.id === newLines[i].productId);
-      const tier = field === 'tier' ? value : (newLines[i].tier || defaultTierForClient(clientType));
-      if (tier !== 'custom' && product) {
-        newLines[i].price = getPriceForClient(product, clientType, newLines[i].lot, tier);
-      }
-    }
-
-    if (field === 'price') {
-      newLines[i].tier = 'custom';
-      newLines[i].price = value === '' ? '' : Math.max(0, Number(value) || 0);
-    }
-
-    if (field === 'quantity') {
-      const product = products.find(p => p.id === newLines[i].productId);
-      const totalStock = (product?.lots || []).reduce((s, l) => s + (l.stock || 0), 0);
-      const n = Number(value);
-      if (!Number.isNaN(n)) newLines[i].quantity = Math.min(Math.max(n, 0), totalStock);
-    }
-
-    setForm({ ...form, lines: newLines });
-  };
-
-  const productLabel = (p) => {
-    const sameName = products.filter(x => (x.name || '').toLowerCase() === (p.name || '').toLowerCase()).length;
-    return sameName > 1 ? `${p.name} (${p.id})` : p.name;
-  };
-
-  const handleProductText = (i, text, available) => {
-    const t = text.trim().toLowerCase();
-    const match = t && (
-      available.find(p => productLabel(p).toLowerCase() === t) ||
-      available.find(p => String(p.id).toLowerCase() === t)
+  const removeLine = useCallback((i) => {
+    setForm(prev => prev.lines.length > 1
+      ? { ...prev, lines: prev.lines.filter((_, idx) => idx !== i) }
+      : prev
     );
-    const newLines = [...form.lines];
-    newLines[i] = { ...newLines[i], productText: text };
+  }, []);
 
-    if (match) {
-      if (match.id !== newLines[i].productId) {
-        const lots = (match.lots || []).filter(l => l.stock > 0).sort((a, b) => expiryKey(a.expiry) - expiryKey(b.expiry));
-        newLines[i].productId = match.id;
+  const updateLine = useCallback((i, field, value) => {
+    setForm(prev => {
+      const newLines = [...prev.lines];
+      newLines[i] = { ...newLines[i], [field]: value };
+
+      if (field === 'productId') {
+        const product = products.find(p => p.id === value);
+        const lots = product?.lots.filter(l => l.stock > 0).sort((a, b) => expiryKey(a.expiry) - expiryKey(b.expiry)) || [];
         newLines[i].lot = lots[0]?.id || '';
         const tier = (newLines[i].tier && newLines[i].tier !== 'custom') ? newLines[i].tier : defaultTierForClient(clientType);
         newLines[i].tier = tier;
-        newLines[i].price = getPriceForClient(match, clientType, newLines[i].lot, tier);
+        if (product) newLines[i].price = getPriceForClient(product, clientType, newLines[i].lot, tier);
+        newLines[i].productText = undefined;
       }
-    } else if (newLines[i].productId) {
-      newLines[i].productId = '';
-      newLines[i].lot = '';
-      newLines[i].price = 0;
-    }
-    setForm({ ...form, lines: newLines });
-  };
 
-  const getLineInfo = (line) => {
+      if (field === 'lot' || field === 'tier') {
+        const product = products.find(p => p.id === newLines[i].productId);
+        const tier = field === 'tier' ? value : (newLines[i].tier || defaultTierForClient(clientType));
+        if (tier !== 'custom' && product) {
+          newLines[i].price = getPriceForClient(product, clientType, newLines[i].lot, tier);
+        }
+      }
+
+      if (field === 'price') {
+        newLines[i].tier = 'custom';
+        newLines[i].price = value === '' ? '' : Math.max(0, Number(value) || 0);
+      }
+
+      if (field === 'quantity') {
+        const product = products.find(p => p.id === newLines[i].productId);
+        const totalStock = (product?.lots || []).reduce((s, l) => s + (l.stock || 0), 0);
+        const n = Number(value);
+        if (!Number.isNaN(n)) newLines[i].quantity = Math.min(Math.max(n, 0), totalStock);
+      }
+
+      return { ...prev, lines: newLines };
+    });
+  }, [products, clientType]);
+
+  const handleProductText = useCallback((i, text, available) => {
+    setForm(prev => {
+      const newLines = [...prev.lines];
+      newLines[i] = { ...newLines[i], productText: text };
+      return { ...prev, lines: newLines };
+    });
+
+    if (productTextTimers.current[i]) clearTimeout(productTextTimers.current[i]);
+    productTextTimers.current[i] = setTimeout(() => {
+      const t = text.trim().toLowerCase();
+      const match = t && (
+        available.find(p => {
+          const sameName = products.filter(x => (x.name || '').toLowerCase() === (p.name || '').toLowerCase()).length;
+          const label = sameName > 1 ? `${p.name} (${p.id})` : p.name;
+          return label.toLowerCase() === t;
+        }) ||
+        available.find(p => String(p.id).toLowerCase() === t)
+      );
+      if (match) {
+        setForm(prev => {
+          const newLines = [...prev.lines];
+          const line = newLines[i];
+          if (!line || line.productId === match.id) return prev;
+          const lots = (match.lots || []).filter(l => l.stock > 0).sort((a, b) => expiryKey(a.expiry) - expiryKey(b.expiry));
+          const tier = (line.tier && line.tier !== 'custom') ? line.tier : defaultTierForClient(clientType);
+          newLines[i] = {
+            ...line,
+            productId: match.id,
+            lot: lots[0]?.id || '',
+            tier,
+            price: getPriceForClient(match, clientType, lots[0]?.id || '', tier),
+            productText: undefined
+          };
+          return { ...prev, lines: newLines };
+        });
+      }
+    }, 200);
+  }, [products, clientType]);
+
+  const getLineInfo = useCallback((line) => {
     const product = products.find(p => p.id === line.productId);
     if (!product) return {
       price: 0, tva: 0, total: 0, stock: 0, remaining: 0,
@@ -287,28 +289,29 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
     const availableLots = product.lots?.filter(l => l.stock > 0) || [];
     const hasLots = availableLots.length > 0;
 
-    const reserved = 0;
-    const available = stock;
-
     const { plan: fefoPlan, missing: fefoMissing, available: lotsTotal } =
       computeFefoPlan(product, line.lot, line.quantity);
 
     return {
       price, tva: product.tva, total, stock, remaining,
-      lotStock, lotRemaining, hasLots, reserved, available,
+      lotStock, lotRemaining, hasLots, reserved: 0, available: stock,
       fefoPlan, fefoMissing, lotsTotal,
       lotCount: fefoPlan.length
     };
-  };
+  }, [products]);
 
-  const subtotalHT = form.lines.reduce((s, l) => s + getLineInfo(l).total, 0);
+  const lineInfos = useMemo(
+    () => form.lines.map(line => getLineInfo(line)),
+    [form.lines, getLineInfo]
+  );
+
+  const subtotalHT = lineInfos.reduce((s, i) => s + i.total, 0);
   const remiseRate = Math.min(Math.max(Number(form.remise) || 0, 0), 100);
   const remiseAmount = subtotalHT * remiseRate / 100;
-  const totalTVA = form.lines.reduce((s, l) => s + getLineInfo(l).total * (getLineInfo(l).tva / 100), 0) * (1 - remiseRate / 100);
+  const totalTVA = lineInfos.reduce((s, i) => s + i.total * (i.tva / 100), 0) * (1 - remiseRate / 100);
   const totalTTC = subtotalHT - remiseAmount + totalTVA;
   const rest = Math.max(totalTTC - form.paid, 0);
 
-  // ----- Espèces : argent reçu, montant encaissé, monnaie à rendre -----
   const alreadyPaid = isEdit ? (Number(sale?.paid) || 0) : 0;
   const dueNow = Math.max(totalTTC - alreadyPaid, 0);
   const receivedNum = Number(received) || 0;
@@ -330,10 +333,9 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
   const hasNoProduct = validLinesCount === 0;
   const hasZeroQtyLine = form.lines.some(l => l.productId && !(Number(l.quantity) > 0));
 
-  const hasLotOverflow = form.lines.some(l => {
+  const hasLotOverflow = form.lines.some((l, idx) => {
     if (!l.productId) return false;
-    const info = getLineInfo(l);
-    return l.quantity > info.available;
+    return l.quantity > (lineInfos[idx]?.available || 0);
   });
 
   const computeStatus = (paid, total) => {
@@ -355,8 +357,6 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
     if (form.echeance < form.date) { showToast('Attention', "L'échéance doit être après la date de vente", 'error'); return false; }
     return true;
   };
-
-  const creditBase = isCaisseMode ? todayStr() : form.date;
 
   const recomputeEcheance = (days, base) => {
     const d = Number(days) || 0;
@@ -454,13 +454,14 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
       return null;
     }
 
-    for (const line of form.lines) {
+    for (let idx = 0; idx < form.lines.length; idx++) {
+      const line = form.lines[idx];
       if (!line.productId) continue;
       if (!(Number(line.quantity) > 0)) {
         showToast('Attention', `Saisissez une quantité pour « ${products.find(p => p.id === line.productId)?.name || 'le produit'} » ou supprimez la ligne.`, 'error');
         return null;
       }
-      const info = getLineInfo(line);
+      const info = lineInfos[idx];
       if (!info.hasLots) {
         showToast('Attention', `Le produit "${products.find(p => p.id === line.productId)?.name}" n'a plus de stock.`, 'error');
         return null;
@@ -858,13 +859,23 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
           )}
         </div>
 
+        {/* ============================================================ */}
+        {/* SECTION PRODUITS avec "+ Ajouter ligne" EN HAUT             */}
+        {/* ============================================================ */}
         <div>
           <div className="flex justify-between items-center mb-3">
             <h4 className="text-xs font-bold">Produits</h4>
             {!isCaisseMode && (
-              <button onClick={addLine} className="text-xs text-emerald-600 font-semibold hover:underline">+ Ajouter ligne</button>
+              <button
+                onClick={addLine}
+                className="px-3 py-1.5 bg-emerald-600 text-white rounded-lg text-[11px] font-bold hover:bg-emerald-700 flex items-center gap-1 shadow-sm"
+              >
+                <Plus className="w-3.5 h-3.5" /> Ajouter ligne
+              </button>
             )}
           </div>
+
+          {/* Titres de colonnes */}
           <div className="grid grid-cols-12 gap-4 px-0.5 pb-2 mb-3 border-b border-gray-200 text-[10px] font-bold uppercase tracking-wide text-gray-500">
             <div className="col-span-3">Produit</div>
             <div className="col-span-3">Lot (FEFO)</div>
@@ -873,310 +884,52 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
             <div className="col-span-1">Total HT</div>
             <div className="col-span-1" />
           </div>
+
           <div className="space-y-3">
             {form.lines.map((line, i) => {
-              const product = products.find(p => p.id === line.productId);
-              const lots = product?.lots.filter(l => l.stock > 0).sort((a, b) => expiryKey(a.expiry) - expiryKey(b.expiry)) || [];
-              const info = getLineInfo(line);
-
               const usedIds = form.lines
                 .filter((_, idx) => idx !== i)
                 .map(l => l.productId)
                 .filter(Boolean);
               const availableProducts = products.filter(p => !usedIds.includes(p.id));
-              const typedText = line.productText ?? (product ? productLabel(product) : '');
-
-              if (isCaisseMode) {
-                const canEditPrice = !sale?.stockDeduit;
-                const caisseRetail = product ? getPriceForTier(product, 'retail') : 0;
-                const unit = Number(line.price) || 0;
-                const cDiff = caisseRetail - unit;
-                const cPct = caisseRetail > 0 ? (cDiff / caisseRetail) * 100 : 0;
-                const cost = product ? (Number(product.buyPrice) || 0) : 0;
-                const caisseBelowCost = cost > 0 && unit > 0 && unit < cost;
-                const defTier = defaultTierForClient(clientType);
-
-                return (
-                  <div key={i} className="p-3 bg-gray-50 rounded-lg border border-gray-100">
-                    <div className="flex justify-between items-center gap-3">
-                      <div className="min-w-0">
-                        <strong className="block text-xs text-gray-800">{product?.name || 'Produit inconnu'}</strong>
-                        <span className="text-[10px] text-gray-500">
-                          Lot: {line.lot || '—'} — Qté: {line.quantity} — {tierLabel(line.tier)}
-                        </span>
-                        {(() => {
-                          const lotExpiry = product?.lots?.find(l => l.id === line.lot)?.expiry;
-                          return lotExpiry ? (
-                            <span className="block text-[10px] font-semibold text-orange-600">
-                              Péremption : {formatDate(lotExpiry)}
-                            </span>
-                          ) : null;
-                        })()}
-                      </div>
-                      <strong className="text-sm text-emerald-700 whitespace-nowrap">{formatMoney(info.total)}</strong>
-                    </div>
-
-                    <div className="mt-2 flex flex-wrap items-center gap-2">
-                      <span className="text-[10px] text-gray-500">Prix unitaire</span>
-                      {canEditPrice ? (
-                        <>
-                          <input
-                            type="number" min={0} step={100}
-                            value={line.price === 0 || line.price === '' ? '' : line.price}
-                            onChange={(e) => updateLine(i, 'price', e.target.value)}
-                            className={`w-32 h-9 px-2 border rounded-lg text-xs font-bold ${
-                              caisseBelowCost ? 'border-red-400 bg-red-50 text-red-700'
-                                : line.tier === 'custom' ? 'border-purple-300 bg-purple-50 text-purple-800'
-                                : 'border-gray-200 bg-white text-gray-800'
-                            }`}
-                          />
-                          <span className="text-[10px] text-gray-500">Ar</span>
-                          {line.tier === 'custom' && (
-                            <button
-                              type="button"
-                              onClick={() => updateLine(i, 'tier', defTier)}
-                              className="text-[10px] font-semibold text-gray-500 underline hover:text-gray-700"
-                            >
-                              ↺ Tarif normal
-                            </button>
-                          )}
-                        </>
-                      ) : (
-                        <>
-                          <strong className="text-xs text-gray-800">{formatMoney(unit)}</strong>
-                          <span className="text-[10px] text-gray-400 flex items-center gap-1"><Lock className="w-3 h-3" /> prix verrouillé (stock déjà déduit)</span>
-                        </>
-                      )}
-                    </div>
-
-                    {canEditPrice && line.tier === 'custom' && unit > 0 && caisseRetail > 0 && cDiff > 0 && (
-                      <p className="mt-1 text-[10px] text-orange-600 font-semibold">
-                        Remise : {formatMoney(cDiff)} ({cPct.toFixed(1)} %) vs détail ({formatMoney(caisseRetail)})
-                      </p>
-                    )}
-                    {caisseBelowCost && (
-                      <p className="mt-1 text-[10px] text-red-600 font-bold">
-                        ⚠ Inférieur au prix d'achat ({formatMoney(cost)}) : vente à perte
-                      </p>
-                    )}
-                  </div>
-                );
-              }
-
-              const retailPrice = product ? getPriceForTier(product, 'retail') : 0;
-              const currentTierLabel = tierLabel(line.tier);
-              const isCustom = line.tier === 'custom';
-              const buyPrice = product ? (Number(product.buyPrice) || 0) : 0;
-              const negoPrice = Number(line.price) || 0;
-              const negoDiff = retailPrice - negoPrice;
-              const negoPct = retailPrice > 0 ? (negoDiff / retailPrice) * 100 : 0;
-              const belowCost = isCustom && buyPrice > 0 && negoPrice > 0 && negoPrice < buyPrice;
 
               return (
-                <div key={i} className="grid grid-cols-12 gap-4 items-start">
-                  <div className="col-span-3 relative">
-                    <input
-                      list={`sale-products-${i}`}
-                      value={typedText}
-                      onChange={(e) => handleProductText(i, e.target.value, availableProducts)}
-                      onBlur={() => {
-                        if (line.productId && line.productText !== undefined) updateLine(i, 'productText', undefined);
-                      }}
-                      placeholder="Rechercher ou sélectionner un produit..."
-                      autoComplete="off"
-                      className={`w-full h-10 px-3 border rounded-lg text-xs ${
-                        typedText && !product ? 'border-red-300 bg-red-50' : 'border-gray-200'
-                      }`}
-                    />
-                    <datalist id={`sale-products-${i}`}>
-                      {availableProducts.map(p => {
-                        const fefo = (p.lots || []).filter(l => l.stock > 0).sort((a, b) => expiryKey(a.expiry) - expiryKey(b.expiry))[0];
-                        const d = fefo ? daysLeftOf(fefo.expiry) : null;
-                        const fefoTxt = fefo ? ` · FEFO ${fefo.id}${d !== null ? ` (${d < 0 ? 'expiré' : d + 'j'})` : ''}` : '';
-                        const promo = (p.lots || []).some(l => l.stock > 0 && l.promoRate > 0) ? ' · PROMO' : '';
-                        return <option key={p.id} value={productLabel(p)} label={`${p.id} · Stock ${p.stock || 0}${fefoTxt}${promo}`} />;
-                      })}
-                    </datalist>
-                    {typedText && !product && (
-                      <div className="mt-1 text-[10px] text-red-600">Choisissez un produit dans la liste (déjà ajouté ou introuvable).</div>
-                    )}
-                    {product && (
-                      <div className="mt-1.5 text-[10px] text-gray-500">
-                        Stock: <strong className="text-emerald-700">{info.stock}</strong> · Dispo: <strong className={info.available === 0 ? 'text-red-600' : 'text-emerald-700'}>{info.available}</strong>
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="col-span-3">
-                    {product && !info.hasLots ? (
-                      <div className="w-full h-10 px-3 border border-red-200 bg-red-50 rounded-lg text-[10px] text-red-600 font-bold flex items-center gap-1">
-                        <AlertCircle className="w-3 h-3" /> Épuisé
-                      </div>
-                    ) : (
-                      <select
-                        value={line.lot || ''}
-                        onChange={(e) => updateLine(i, 'lot', e.target.value)}
-                        className="w-full h-10 px-3 border border-gray-200 rounded-lg text-xs"
-                        disabled={!product}
-                      >
-                        <option value="">Lot FEFO (auto)</option>
-                        {lots.map(l => {
-                          const d = daysLeftOf(l.expiry);
-                          const daysTxt = d === null ? '' : d < 0 ? ` · expiré (${Math.abs(d)}j)` : ` · ${d}j`;
-                          const promo = l.promoRate > 0 ? ` · PROMO -${l.promoRate}%` : '';
-                          return (
-                            <option key={l.id} value={l.id}>
-                              {`${l.id} (${l.expiry ? formatDate(l.expiry) : 'sans péremption'})${daysTxt} · ${l.stock} ctn${promo}`}
-                            </option>
-                          );
-                        })}
-                      </select>
-                    )}
-
-                    {product && line.lot && (() => {
-                      const selectedLot = product.lots?.find(l => l.id === line.lot);
-                      if (!selectedLot) return null;
-                      const d = daysLeftOf(selectedLot.expiry);
-                      return (
-                        <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[10px]">
-                          <span className={`px-2 py-1 rounded-md font-bold ${daysBadgeClass(d)}`}>
-                            {d === null ? 'Pas de date' : d < 0 ? `Expiré depuis ${Math.abs(d)} j` : d === 0 ? "Expire aujourd'hui" : `Expire dans ${d} j`}
-                          </span>
-                          <span className="text-gray-500">
-                            Lot : <strong className="text-emerald-700">{selectedLot.stock} ctn</strong>
-                          </span>
-                          {(() => {
-                            const taken = info.fefoPlan.find(pl => pl.lotId === selectedLot.id)?.qty || 0;
-                            const reste = selectedLot.stock - taken;
-                            return (
-                              <span className="text-gray-500">
-                                {selectedLot.stock}
-                                <span className={taken > 0 ? 'text-orange-600' : 'text-gray-400'}> − {taken}</span> ={' '}
-                                <strong className={reste <= 0 ? 'text-red-600' : 'text-emerald-700'}>{reste} ctn</strong>
-                              </span>
-                            );
-                          })()}
-                          {selectedLot.promoRate > 0 && (
-                            <span className="px-2 py-1 rounded-md bg-orange-100 text-orange-700 font-bold">PROMO -{selectedLot.promoRate}%</span>
-                          )}
-                        </div>
-                      );
-                    })()}
-
-                    {product && info.fefoPlan.length > 1 && (
-                      <div className="mt-1.5 rounded-md border border-sky-200 bg-sky-50 px-2 py-1.5 text-[10px] text-sky-800 space-y-0.5">
-                        <div className="font-bold">Répartition FEFO :</div>
-                        {info.fefoPlan.map(p => {
-                          const d = daysLeftOf(p.expiry);
-                          return (
-                            <div key={p.lotId} className="flex items-center justify-between gap-2">
-                              <span className="truncate">
-                                {p.lotId}
-                                {d !== null && <span className="text-sky-600"> · {d < 0 ? 'expiré' : d + 'j'}</span>}
-                              </span>
-                              <strong>{p.qty} ctn{p.full ? ' (entier)' : ''}</strong>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-
-                    {product && info.fefoMissing > 0 && (
-                      <div className="mt-1.5 px-2 py-1 rounded-md bg-red-50 border border-red-200 text-[10px] text-red-700 font-bold">
-                        ⚠ Il manque {info.fefoMissing} ctn : stock total {info.lotsTotal} ctn.
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="col-span-1">
-                    <input
-                      type="number"
-                      min={1}
-                      max={info.available || undefined}
-                      value={line.quantity}
-                      onChange={(e) => updateLine(i, 'quantity', e.target.value === '' ? '' : Number(e.target.value))}
-                      className={`w-full h-10 px-3 border rounded-lg text-xs ${
-                        line.quantity > info.available ? 'border-red-500 bg-red-50' : 'border-gray-200'
-                      }`}
-                    />
-                    {product && (
-                      <p className={`mt-1 text-[10px] font-semibold ${line.quantity > info.available ? 'text-red-600' : 'text-gray-400'}`}>
-                        Dispo total : {info.available} ctn · {info.lotCount} lot(s)
-                      </p>
-                    )}
-                  </div>
-
-                  <div className="col-span-3">
-                    <select
-                      value={line.tier || 'retail'}
-                      onChange={(e) => updateLine(i, 'tier', e.target.value)}
-                      className={`w-full h-10 px-2 border rounded-lg text-[11px] font-semibold ${
-                        isCustom ? 'border-purple-300 bg-purple-50 text-purple-800' : 'border-gray-200'
-                      }`}
-                      disabled={!product}
-                      title="Type de prix appliqué à cette ligne"
-                    >
-                      {PRICE_TIERS.map(t => (
-                        <option key={t.id} value={t.id}>{t.label}</option>
-                      ))}
-                      <option value="custom">Prix négocié (saisie libre)</option>
-                    </select>
-
-                    {product && isCustom && (
-                      <div className="mt-1.5">
-                        <div className="flex items-center gap-1">
-                          <input
-                            type="number"
-                            min={0}
-                            step={100}
-                            value={line.price === 0 || line.price === '' ? '' : line.price}
-                            onChange={(e) => updateLine(i, 'price', e.target.value)}
-                            placeholder="Prix négocié (Ar)"
-                            className={`w-full h-10 px-2 border rounded-lg text-xs font-bold ${
-                              belowCost ? 'border-red-400 bg-red-50 text-red-700' : 'border-purple-300 bg-white text-purple-800'
-                            }`}
-                          />
-                          <span className="text-[10px] text-gray-500 whitespace-nowrap">Ar</span>
-                        </div>
-                        {negoPrice > 0 && retailPrice > 0 && negoDiff > 0 && (
-                          <p className="mt-1 text-[10px] text-orange-600 font-semibold">
-                            Remise : {formatMoney(negoDiff)} ({negoPct.toFixed(1)} %) vs détail ({formatMoney(retailPrice)})
-                          </p>
-                        )}
-                        {negoPrice > 0 && negoDiff < 0 && (
-                          <p className="mt-1 text-[10px] text-gray-500">Supérieur au prix détail ({formatMoney(retailPrice)})</p>
-                        )}
-                        {belowCost && (
-                          <p className="mt-1 text-[10px] text-red-600 font-bold">
-                            ⚠ Inférieur au prix d'achat ({formatMoney(buyPrice)}) : vente à perte
-                          </p>
-                        )}
-                      </div>
-                    )}
-
-                    {product && !isCustom && (
-                      <p className={`mt-1.5 text-xs font-bold ${
-                        line.tier && line.tier !== 'retail' ? 'text-orange-600' : 'text-gray-700'
-                      }`}>
-                        P.U. : {formatMoney(line.price)} {retailPrice > 0 && line.tier !== 'retail' && (
-                          <span className="line-through text-gray-400 font-normal ml-1">{formatMoney(retailPrice)}</span>
-                        )}
-                      </p>
-                    )}
-                  </div>
-
-                  <div className="col-span-1 pt-3">
-                    <span className="text-xs font-bold text-emerald-700">{formatMoney(info.total)}</span>
-                    {product && (
-                      <div className="mt-1 text-[10px] text-gray-400">TVA {Number(product.tva) || 0} %</div>
-                    )}
-                  </div>
-
-                  <button onClick={() => removeLine(i)} className="col-span-1 h-10 bg-red-50 text-red-600 rounded-lg text-xs hover:bg-red-100">×</button>
-                </div>
+                <SaleLine
+                  key={i}
+                  line={line}
+                  index={i}
+                  products={products}
+                  availableProducts={availableProducts}
+                  clientType={clientType}
+                  info={lineInfos[i]}
+                  tierLabel={tierLabel}
+                  onUpdate={(idx, field, value) => {
+                    if (field === 'productText') {
+                      handleProductText(idx, value, availableProducts);
+                    } else {
+                      updateLine(idx, field, value);
+                    }
+                  }}
+                  onRemove={removeLine}
+                  canRemove={form.lines.length > 1}
+                  isCaisseMode={isCaisseMode}
+                  saleStockDeduit={sale?.stockDeduit}
+                />
               );
             })}
           </div>
+
+          {/* Bouton "Ajouter un autre produit" en bas (style dashed) */}
+          {!isCaisseMode && (
+            <div className="mt-3 flex justify-center">
+              <button
+                onClick={addLine}
+                className="px-4 py-2 border-2 border-dashed border-emerald-300 text-emerald-700 rounded-lg text-xs font-semibold hover:bg-emerald-50 flex items-center gap-1.5"
+              >
+                <Plus className="w-4 h-4" /> Ajouter un autre produit
+              </button>
+            </div>
+          )}
         </div>
 
         {hasNoProduct && (
@@ -1198,12 +951,12 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
             <div>
               <strong>Stock insuffisant.</strong> Le stock a changé (une autre vente a peut-être pris ce produit) :
               <ul className="mt-1 list-disc pl-4 space-y-0.5">
-                {form.lines.filter(l => l.productId && l.quantity > getLineInfo(l).available).map((l, k) => {
-                  const inf = getLineInfo(l);
+                {form.lines.map((l, k) => {
+                  if (!l.productId || l.quantity <= (lineInfos[k]?.available || 0)) return null;
                   return (
                     <li key={k}>
                       {products.find(p => p.id === l.productId)?.name} : demandé <strong>{l.quantity}</strong>,
-                      {' '}{inf.available <= 0 ? <strong>épuisé</strong> : <>disponible <strong>{inf.available}</strong></>}
+                      {' '}{lineInfos[k].available <= 0 ? <strong>épuisé</strong> : <>disponible <strong>{lineInfos[k].available}</strong></>}
                     </li>
                   );
                 })}
@@ -1213,14 +966,9 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
           </div>
         )}
 
-        {/* ============================================================ */}
-        {/* CLIENT + REMISE : placés EN BAS du formulaire                 */}
-        {/* (juste après les messages d'erreur, avant le récapitulatif)   */}
-        {/* ============================================================ */}
         {!isCaisseMode && (
           <div className="max-w-3xl">
             <div className="grid grid-cols-2 gap-4">
-              {/* Champ Client */}
               <div>
                 <div className="flex items-center justify-between mb-2">
                   <label className="block text-xs font-medium">Client *</label>
@@ -1250,7 +998,6 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
                 )}
               </div>
 
-              {/* Champ Remise (%) */}
               <div>
                 <label className="block text-xs font-medium mb-2">Remise (%)</label>
                 <input
