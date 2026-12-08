@@ -12,7 +12,12 @@ import { PRICE_TIERS, getPriceForTier } from '../../utils/pricing';
 import { Download, FileUp } from 'lucide-react';
 
 // Titres courts des 4 niveaux de prix
-const TIER_LABELS = { revendeur: 'Revendeur', discount5: '-5 %', discount10: '-10 %', retail: 'Détail' };
+const TIER_LABELS = {
+  revendeur: 'Revendeur',
+  discount5: 'mahasoa vaovao',
+  discount10: 'salfa vohemar',
+  retail: 'Détail'
+};
 
 export default function ImportProductsModal({ isOpen, onClose }) {
   const { products, addProductsBulk } = useData();
@@ -23,8 +28,7 @@ export default function ImportProductsModal({ isOpen, onClose }) {
   const [fileName, setFileName] = useState('');
   const [saving, setSaving] = useState(false);
 
-  // Réglages choisis par l'utilisateur
-  const [custom, setCustom] = useState(null);            // { text, map } : rôles modifiés à la main
+  const [custom, setCustom] = useState(null);
   const [headerOverride, setHeaderOverride] = useState(null);
   const [nameAsCode, setNameAsCode] = useState(true);
   const [defaultType, setDefaultType] = useState(TYPES.includes('Autre') ? 'Autre' : TYPES[0]);
@@ -38,7 +42,6 @@ export default function ImportProductsModal({ isOpen, onClose }) {
 
   const setColumnRole = (index, key) => {
     const next = [...mapping];
-    // un rôle n'est utilisé que par une seule colonne
     if (key) next.forEach((k, i) => { if (k === key) next[i] = null; });
     next[index] = key || null;
     setCustom({ text, map: next });
@@ -53,7 +56,6 @@ export default function ImportProductsModal({ isOpen, onClose }) {
     );
     if (!generate) return base;
 
-    // Code généré depuis le nom : « PARACETAMOL SP 125 ML NCPC » → « PAR-SP-125-ML-NCPC »
     const existing = new Set(products.map(p => p.id));
     const seen = new Set();
     return base.map(r => {
@@ -80,7 +82,6 @@ export default function ImportProductsModal({ isOpen, onClose }) {
     const name = file.name.toLowerCase();
     try {
       if (name.endsWith('.xlsx')) {
-        // Fichier Excel : première feuille -> texte (chargé à la demande)
         const { readSheet } = await import('read-excel-file/browser');
         const sheetRows = await readSheet(file);
         setText(sheetRowsToText(sheetRows));
@@ -147,8 +148,7 @@ export default function ImportProductsModal({ isOpen, onClose }) {
           <p><strong>1.</strong> Chargez votre fichier Excel (.xlsx) ou CSV, ou collez les cellules copiées depuis Excel. Une ligne par produit.</p>
           <p><strong>2.</strong> Vérifiez le rôle de chaque colonne dans le tableau « Colonnes du fichier » : vous pouvez le changer.</p>
           <p>
-            <strong>3.</strong> Prix : le <strong>prix de vente (Détail)</strong> est le <strong>prix revendeur arrondi au millier supérieur</strong>, jamais vers le bas (16 500 → 17 000, 10 100 → 11 000, 5 694 → 6 000). Sous 1 000 Ar, l'arrondi se fait aux 500 Ar supérieurs (270 → 500, 400 → 500, 600 → 1 000). Sans prix revendeur, le prix de vente du fichier est arrondi. Les prix <strong>-5 %</strong> et <strong>-10 %</strong> sont repris <strong>tels quels</strong> depuis les colonnes « Prix remisé » de votre fichier, sans calcul.
-            S'ils ne sont pas dans le fichier, ils sont calculés sur le prix de vente.
+            <strong>3.</strong> Prix : le <strong>prix de vente (Détail)</strong> est le <strong>prix revendeur arrondi au millier supérieur</strong>, jamais vers le bas (16 500 → 17 000, 10 100 → 11 000, 5 694 → 6 000). Sous 1 000 Ar, l'arrondi se fait aux 500 Ar supérieurs (270 → 500, 400 → 500, 600 → 1 000). Sans prix revendeur, le prix de vente du fichier est arrondi. Les prix <strong>mahasoa vaovao</strong> et <strong>salfa vohemar</strong> sont repris <strong>tels quels</strong> depuis les colonnes « Prix remisé » de votre fichier, sans calcul.
           </p>
           <p className="text-emerald-700">Le stock n'est pas importé : il entre par les achats, avec le lot et la date de péremption. Seule la première feuille Excel est lue.</p>
         </div>
@@ -174,7 +174,6 @@ export default function ImportProductsModal({ isOpen, onClose }) {
 
         {table.length > 0 && (
           <>
-            {/* ===== COLONNES DU FICHIER ===== */}
             <div className="border border-gray-200 rounded-xl overflow-hidden">
               <div className="px-3 py-2 bg-gray-50 border-b border-gray-200 flex flex-wrap items-center justify-between gap-2">
                 <strong className="text-xs text-gray-700">Colonnes du fichier</strong>
@@ -220,7 +219,6 @@ export default function ImportProductsModal({ isOpen, onClose }) {
               </p>
             )}
 
-            {/* ===== OPTIONS ===== */}
             <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-xs">
               {!hasCodeColumn && (
                 <label className="flex items-center gap-2 cursor-pointer text-gray-700">
@@ -236,7 +234,6 @@ export default function ImportProductsModal({ isOpen, onClose }) {
               </label>
             </div>
 
-            {/* ===== APERÇU ===== */}
             <div className="flex flex-wrap gap-2 text-xs">
               <span className="px-3 py-1 rounded-full bg-emerald-100 text-emerald-700 font-bold">{okRows.length} à importer</span>
               {skipRows.length > 0 && <span className="px-3 py-1 rounded-full bg-orange-100 text-orange-700 font-bold">{skipRows.length} ignoré(s)</span>}

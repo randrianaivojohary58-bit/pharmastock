@@ -1,10 +1,10 @@
-import { useState } from 'react';
+import { useState, useMemo } from 'react';
 import { useData } from '../context/DataContext';
 import PageHeader from '../components/common/PageHeader';
 import SaleModal from '../components/modals/SaleModal';
 import InvoiceModal from '../components/modals/InvoiceModal';
 import TicketModal from '../components/modals/TicketModal';
-import { Receipt, FileText, Star } from 'lucide-react';
+import { Receipt, FileText, Star, Calendar } from 'lucide-react';
 import { formatMoney } from '../utils/format';
 import { formatDate } from '../utils/dates';
 import { saleTotal, saleRest, isOverdue, CREDIT_DAYS } from '../utils/salesStats';
@@ -20,6 +20,7 @@ const PERIODS = [
   { id: 'today', label: "Aujourd'hui" },
   { id: 'week', label: 'Cette semaine' },
   { id: 'month', label: 'Ce mois' },
+  { id: 'custom', label: 'Personnalisé' },
   { id: 'all', label: 'Tout' }
 ];
 
@@ -39,6 +40,15 @@ export default function Caisse() {
   const [tab, setTab] = useState('pending');
   const [search, setSearch] = useState('');
   const [periodFilter, setPeriodFilter] = useState('all');
+  // ⚡ Filtres de dates personnalisés
+  const [customStart, setCustomStart] = useState('');
+  const [customEnd, setCustomEnd] = useState('');
+
+  // ⚡ Récupère les jours de crédit d'un client
+  const getClientCreditDays = (clientName) => {
+    const client = clients.find(c => c.name === clientName);
+    return Number(client?.creditDays) || CREDIT_DAYS;
+  };
 
   // Vérifie si une date correspond à la période choisie
   const isDateInPeriod = (dateString) => {
@@ -62,6 +72,16 @@ export default function Caisse() {
       return d.getMonth() === n.getMonth() && d.getFullYear() === n.getFullYear();
     }
 
+    // ⚡ Plage personnalisée
+    if (periodFilter === 'custom') {
+      if (!customStart && !customEnd) return true;
+      const start = customStart ? new Date(customStart + 'T00:00:00') : null;
+      const end = customEnd ? new Date(customEnd + 'T23:59:59') : null;
+      if (start && d < start) return false;
+      if (end && d > end) return false;
+      return true;
+    }
+
     return true;
   };
 
@@ -77,20 +97,17 @@ export default function Caisse() {
   const clientOverdueCount = (sale) => sales.filter(s => s.client === sale.client && isOverdue(s)).length;
 
   // --- Listes ---
-  // 1. Proformas à valider (stock non déduit)
   const pendingAll = sales.filter(s => s.status === 'En attente' && isDateInPeriod(s.date));
   const pendingSales = pendingAll
     .filter(matches)
     .sort((a, b) => new Date(b.date) - new Date(a.date));
 
-  // 2. Crédits à encaisser : le filtre de période ne s'applique pas (une dette doit rester visible)
   const creditAll = sales
     .filter(s => s.status === 'Partielle')
     .sort((a, b) => (a.echeance || '9999').localeCompare(b.echeance || '9999'));
   const creditSales = creditAll.filter(matches);
   const totalCreditRest = creditAll.reduce((a, s) => a + saleRest(s), 0);
 
-  // 3. Historique des ventes payées
   const paidAll = sales.filter(s => s.status === 'Payée' && isDateInPeriod(s.date));
   const paidSales = paidAll
     .filter(matches)
@@ -123,7 +140,6 @@ export default function Caisse() {
     <div className="w-full pb-10">
       <PageHeader title="Caisse" subtitle="Encaissement des ventes" />
 
-      {/* Résumé */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-5">
         <div className="bg-orange-50/60 border-2 border-orange-500 rounded-xl p-4">
           <span className="block text-xs font-semibold text-orange-800">À encaisser</span>
@@ -150,7 +166,6 @@ export default function Caisse() {
         </div>
       </div>
 
-      {/* Onglets + recherche + période */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 mb-4">
         <div className="flex gap-1 bg-emerald-50 border border-emerald-100 p-1 rounded-lg self-start">
           {TABS.map(t => (
@@ -177,6 +192,44 @@ export default function Caisse() {
         </SearchBox>
       </div>
 
+      {/* ⚡ Calendrier de dates personnalisé */}
+      {periodFilter === 'custom' && (
+        <div className="mb-4 p-3 rounded-xl border-2 border-emerald-200 bg-emerald-50/40 flex flex-wrap items-center gap-3">
+          <div className="flex items-center gap-2">
+            <Calendar className="w-4 h-4 text-emerald-700" />
+            <span className="text-xs font-bold text-emerald-900">Période personnalisée</span>
+          </div>
+          <div className="flex items-center gap-2 text-xs">
+            <label className="text-gray-600">Du</label>
+            <input
+              type="date"
+              value={customStart}
+              onChange={(e) => setCustomStart(e.target.value)}
+              className="h-9 px-2 border border-emerald-200 rounded-lg bg-white text-xs"
+            />
+            <label className="text-gray-600">au</label>
+            <input
+              type="date"
+              value={customEnd}
+              onChange={(e) => setCustomEnd(e.target.value)}
+              className="h-9 px-2 border border-emerald-200 rounded-lg bg-white text-xs"
+            />
+          </div>
+          {(customStart || customEnd) && (
+            <button
+              type="button"
+              onClick={() => { setCustomStart(''); setCustomEnd(''); }}
+              className="px-2 py-1 text-[11px] font-semibold text-red-600 underline hover:text-red-700"
+            >
+              Effacer
+            </button>
+          )}
+          <span className="text-[10px] text-gray-500 ml-auto">
+            {pendingSales.length + paidSales.length} vente(s) dans cette plage
+          </span>
+        </div>
+      )}
+
       <div className="bg-white rounded-2xl border border-emerald-100 shadow-sm">
         <div>
 
@@ -200,6 +253,8 @@ export default function Caisse() {
                       const fidele = isFideleSale(sale);
                       const late = clientOverdueCount(sale);
                       const canCredit = fidele && late === 0;
+                      // ⚡ Récupère le délai de crédit réel du client
+                      const clientCreditDays = getClientCreditDays(sale.client);
                       return (
                         <tr key={sale.id} className="border-t border-emerald-100 odd:bg-white even:bg-emerald-50/40 hover:bg-emerald-100/60 transition-colors">
                           <td className="px-4 py-3 font-mono text-emerald-700 font-bold">{sale.number}</td>
@@ -221,10 +276,11 @@ export default function Caisse() {
                                 <button
                                   onClick={() => handleOpenCaisse(sale, true)}
                                   disabled={!canCredit}
-                                  title={canCredit ? `Livrer maintenant, paiement sous ${CREDIT_DAYS} jours` : 'Ce client a des factures en retard'}
+                                  title={canCredit ? `Livrer maintenant, paiement sous ${clientCreditDays} jours` : 'Ce client a des factures en retard'}
                                   className="px-3 py-1.5 border border-emerald-300 text-emerald-700 rounded-lg text-xs font-semibold hover:bg-emerald-50 disabled:opacity-40 disabled:cursor-not-allowed"
                                 >
-                                  Crédit {CREDIT_DAYS} j
+                                  {/* ⚡ Affiche le délai du client */}
+                                  Crédit {clientCreditDays} j
                                 </button>
                               )}
                               <button

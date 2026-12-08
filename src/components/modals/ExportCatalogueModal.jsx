@@ -6,29 +6,45 @@ import { formatEmplacement } from '../../utils/emplacement';
 import { getPromoInfo } from '../../utils/productDisplay';
 import { getPriceForTier } from '../../utils/pricing';
 
+// ⚡ Calcule le stock réel d'un produit depuis ses lots
+const getStock = (p) => {
+  if (!p) return 0;
+  if (Array.isArray(p.lots) && p.lots.length > 0) {
+    return p.lots.reduce((sum, lot) => sum + (Number(lot.stock) || 0), 0);
+  }
+  return Number(p.stock) || 0;
+};
+
 // Prix disponibles pour l'export
 const PRICE_OPTIONS = [
-  { id: 'revendeur',      label: 'Prix revendeur',        get: (p) => getPriceForTier(p, 'revendeur') },
-  { id: 'discount5',      label: 'Remisé 5 %',            get: (p) => getPriceForTier(p, 'discount5') },
-  { id: 'discount10',     label: 'Remisé 10 %',           get: (p) => getPriceForTier(p, 'discount10') },
-  { id: 'retail',         label: 'Prix de vente (détail)', get: (p) => getPriceForTier(p, 'retail') },
-  { id: 'priceGrossiste', label: 'Prix grossiste',        get: (p) => p.priceGrossiste || p.price || 0 },
-  { id: 'buyPrice',       label: 'Prix achat',            get: (p) => p.buyPrice || 0 }
+  { id: 'revendeur',      label: 'Prix revendeur',          get: (p) => getPriceForTier(p, 'revendeur') },
+  { id: 'discount5',      label: 'mahasoa vaovao',           get: (p) => getPriceForTier(p, 'discount5') },
+  { id: 'discount10',     label: 'salfa vohemar',            get: (p) => getPriceForTier(p, 'discount10') },
+  { id: 'retail',         label: 'Prix de vente (détail)',   get: (p) => getPriceForTier(p, 'retail') },
+  { id: 'priceGrossiste', label: 'Prix grossiste',           get: (p) => p.priceGrossiste || p.price || 0 },
+  { id: 'buyPrice',       label: 'Prix achat',               get: (p) => p.buyPrice || 0 }
+];
+
+const STOCK_FILTERS = [
+  { id: 'all',    label: 'Tous les produits' },
+  { id: 'stock',  label: 'En stock uniquement (> 0)' },
+  { id: 'zero',   label: 'Rupture de stock (= 0)' }
 ];
 
 export default function ExportCatalogueModal({ isOpen, onClose }) {
   const { products, settings } = useData();
-  // Prix affichés dans le PDF (un ou plusieurs)
   const [selectedPrices, setSelectedPrices] = useState(['retail']);
-  // Filtre de prix : on choisit quel prix filtrer, puis un minimum et/ou un maximum
   const [filterKey, setFilterKey] = useState('retail');
   const [minPrice, setMinPrice] = useState('');
   const [maxPrice, setMaxPrice] = useState('');
   const [withEmplacement, setWithEmplacement] = useState(false);
   const [withType, setWithType] = useState(false);
   const [withPromo, setWithPromo] = useState(false);
+  // ⚡ Colonne Stock cochée par défaut
+  const [withStock, setWithStock] = useState(true);
   const [onlyPromo, setOnlyPromo] = useState(false);
   const [search, setSearch] = useState('');
+  const [stockFilter, setStockFilter] = useState('all');
 
   const company = settings?.company || {};
 
@@ -40,18 +56,24 @@ export default function ExportCatalogueModal({ isOpen, onClose }) {
   const togglePrice = (id) =>
     setSelectedPrices(prev => (prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]));
 
-  // Liste filtrée + triée
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return products
       .filter(p => {
+        // ⚡ Utilise getStock(p) au lieu de p.stock
+        const stock = getStock(p);
+        if (stockFilter === 'stock' && stock <= 0) return false;
+        if (stockFilter === 'zero' && stock > 0) return false;
+
         const matchSearch = !q || p.name.toLowerCase().includes(q) || p.id.toLowerCase().includes(q);
         if (!matchSearch) return false;
+
         if (hasPriceFilter) {
           const value = filterOpt.get(p);
           if (minValue !== null && value < minValue) return false;
           if (maxValue !== null && value > maxValue) return false;
         }
+
         if (onlyPromo) {
           const promo = getPromoInfo(p);
           if (!promo) return false;
@@ -59,22 +81,39 @@ export default function ExportCatalogueModal({ isOpen, onClose }) {
         return true;
       })
       .sort((a, b) => (a.name || '').localeCompare(b.name || '', 'fr', { sensitivity: 'base', numeric: true }));
-  }, [products, search, onlyPromo, hasPriceFilter, filterOpt, minValue, maxValue]);
+  }, [products, search, onlyPromo, hasPriceFilter, filterOpt, minValue, maxValue, stockFilter]);
 
-  // Colonnes de prix choisies, dans l'ordre de PRICE_OPTIONS
   const priceCols = PRICE_OPTIONS.filter(o => selectedPrices.includes(o.id));
   const showPromoColumn = withPromo || onlyPromo;
 
-  // Nombre de produits en promo (pour info dans l'UI)
   const promoCount = useMemo(
     () => products.filter(p => !!getPromoInfo(p)).length,
     [products]
   );
 
-  // Génère le HTML autonome puis l'imprime
+  // ⚡ Statistiques stock avec getStock
+  const stockStats = useMemo(() => {
+    let inStock = 0, outStock = 0;
+    for (const p of products) {
+      const s = getStock(p);
+      if (s > 0) inStock++;
+      else outStock++;
+    }
+    return { inStock, outStock };
+  }, [products]);
+
+  const docTitle = useMemo(() => {
+    if (onlyPromo) return 'CATALOGUE PROMOTIONS';
+    if (stockFilter === 'stock') return 'PRODUITS EN STOCK';
+    if (stockFilter === 'zero') return 'PRODUITS EN RUPTURE DE STOCK';
+    return 'CATALOGUE PRODUITS';
+  }, [onlyPromo, stockFilter]);
+
   const handleExport = () => {
     const rows = filtered.map(p => {
       const promo = getPromoInfo(p);
+      // ⚡ Utilise getStock(p) pour la quantité
+      const stock = getStock(p);
       const promoCell = showPromoColumn
         ? `<td class="promo">${
             promo
@@ -82,12 +121,16 @@ export default function ExportCatalogueModal({ isOpen, onClose }) {
               : '—'
           }</td>`
         : '';
+      const stockCell = withStock
+        ? `<td class="stock ${stock <= 0 ? 'stock-zero' : stock < 10 ? 'stock-low' : 'stock-ok'}">${stock}</td>`
+        : '';
       return `
         <tr>
           <td class="code">${escapeHtml(p.id)}</td>
           <td class="name">${escapeHtml(p.name)}</td>
           ${withType ? `<td class="type">${escapeHtml(p.type || '')}</td>` : ''}
           ${withEmplacement ? `<td class="loc">${escapeHtml(formatEmplacement(p) || '')}</td>` : ''}
+          ${stockCell}
           ${promoCell}
           ${priceCols.map(o => `<td class="price">${formatMoney(o.get(p))}</td>`).join('')}
         </tr>
@@ -98,6 +141,7 @@ export default function ExportCatalogueModal({ isOpen, onClose }) {
       2 + priceCols.length +
       (withType ? 1 : 0) +
       (withEmplacement ? 1 : 0) +
+      (withStock ? 1 : 0) +
       (showPromoColumn ? 1 : 0);
 
     const head = `
@@ -106,6 +150,7 @@ export default function ExportCatalogueModal({ isOpen, onClose }) {
         <th>Désignation</th>
         ${withType ? '<th style="width:14%">Type</th>' : ''}
         ${withEmplacement ? '<th style="width:18%">Emplacement</th>' : ''}
+        ${withStock ? '<th style="width:8%" class="center">Stock</th>' : ''}
         ${showPromoColumn ? '<th style="width:10%" class="center">Promo</th>' : ''}
         ${priceCols.map(o => `<th class="right">${escapeHtml(o.label)}</th>`).join('')}
       </tr>
@@ -113,7 +158,8 @@ export default function ExportCatalogueModal({ isOpen, onClose }) {
 
     const today = new Date().toLocaleDateString('fr-FR', { day: '2-digit', month: 'long', year: 'numeric' });
     const logoUrl = new URL('/logo.png', window.location.origin).href;
-    const docTitle = onlyPromo ? 'CATALOGUE PROMOTIONS' : 'CATALOGUE PRODUITS';
+    const headerColor = onlyPromo ? '#c2410c' : (stockFilter === 'zero' ? '#dc2626' : '#065f46');
+    const evenColor = onlyPromo ? '#fff7ed' : (stockFilter === 'zero' ? '#fef2f2' : '#f0fdf4');
 
     const html = `
       <!DOCTYPE html>
@@ -125,26 +171,26 @@ export default function ExportCatalogueModal({ isOpen, onClose }) {
             * { box-sizing: border-box; margin: 0; padding: 0; }
             @page { size: A4; margin: 15mm; }
             body { font-family: 'Segoe UI', Arial, sans-serif; font-size: 11px; color: #111; }
-            header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #059669; padding-bottom: 10px; margin-bottom: 14px; gap: 12px; }
+            header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid ${headerColor}; padding-bottom: 10px; margin-bottom: 14px; gap: 12px; }
             .brand { display: flex; align-items: center; gap: 10px; }
             .brand img { width: 52px; height: 52px; object-fit: contain; }
             .brand .logo-fallback {
               width: 52px; height: 52px; border-radius: 10px;
-              background: #059669; color: #fff;
+              background: ${headerColor}; color: #fff;
               display: none; align-items: center; justify-content: center;
-              font-size: 26px; font-weight: bold; font-family: 'Segoe UI', Arial, sans-serif;
+              font-size: 26px; font-weight: bold;
             }
-            header h1 { font-size: 18px; color: #065f46; letter-spacing: 1px; }
+            header h1 { font-size: 18px; color: ${headerColor}; letter-spacing: 1px; }
             header .sub { color: #6b7280; font-size: 10px; margin-top: 2px; }
             header .meta { text-align: right; font-size: 10px; color: #374151; white-space: nowrap; }
-            header .meta strong { color: ${onlyPromo ? '#c2410c' : '#065f46'}; font-size: 12px; }
+            header .meta strong { color: ${headerColor}; font-size: 12px; }
             .count { margin: 6px 0 10px; font-size: 10px; color: #6b7280; }
             table { width: 100%; border-collapse: collapse; }
-            thead { background: ${onlyPromo ? '#c2410c' : '#065f46'}; color: #fff; }
+            thead { background: ${headerColor}; color: #fff; }
             th, td { padding: 6px 8px; border-bottom: 1px solid #e5e7eb; text-align: left; vertical-align: top; }
             th { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; }
-            tbody tr:nth-child(even) { background: ${onlyPromo ? '#fff7ed' : '#f0fdf4'}; }
-            .code { font-family: 'Courier New', monospace; color: #065f46; font-weight: bold; white-space: nowrap; }
+            tbody tr:nth-child(even) { background: ${evenColor}; }
+            .code { font-family: 'Courier New', monospace; color: ${headerColor}; font-weight: bold; white-space: nowrap; }
             .name { font-weight: 600; color: #111; }
             .type { color: #4b5563; }
             .loc { color: #0369a1; font-size: 10px; }
@@ -160,6 +206,10 @@ export default function ExportCatalogueModal({ isOpen, onClose }) {
             }
             .promo-count { font-size: 9px; color: #9a3412; margin-left: 2px; }
             .price { text-align: right; font-weight: bold; color: #047857; white-space: nowrap; }
+            .stock { text-align: center; font-weight: bold; white-space: nowrap; }
+            .stock-ok { color: #047857; }
+            .stock-low { color: #ea580c; }
+            .stock-zero { color: #dc2626; }
             .center { text-align: center; }
             .right { text-align: right; }
             footer { margin-top: 14px; padding-top: 6px; border-top: 1px dashed #9ca3af; text-align: center; font-size: 9px; color: #6b7280; }
@@ -194,8 +244,10 @@ export default function ExportCatalogueModal({ isOpen, onClose }) {
           </header>
 
           <div class="count">
-            ${hasPriceFilter ? `Filtre ${escapeHtml(filterOpt.label)} : ${minValue !== null ? `min ${formatMoney(minValue)}` : ''}${minValue !== null && maxValue !== null ? ' — ' : ''}${maxValue !== null ? `max ${formatMoney(maxValue)}` : ''}` : ''}
-            ${search ? ` — Filtre : « ${escapeHtml(search)} »` : ''}
+            ${stockFilter === 'stock' ? '— Produits avec stock > 0 uniquement' : ''}
+            ${stockFilter === 'zero' ? '— Produits en rupture (stock = 0) uniquement' : ''}
+            ${hasPriceFilter ? ` — Filtre ${escapeHtml(filterOpt.label)} : ${minValue !== null ? `min ${formatMoney(minValue)}` : ''}${minValue !== null && maxValue !== null ? ' — ' : ''}${maxValue !== null ? `max ${formatMoney(maxValue)}` : ''}` : ''}
+            ${search ? ` — Recherche : « ${escapeHtml(search)} »` : ''}
             ${onlyPromo ? ' — Produits en promotion uniquement' : ''}
           </div>
 
@@ -258,12 +310,11 @@ export default function ExportCatalogueModal({ isOpen, onClose }) {
     >
       <div className="space-y-4 text-xs">
 
-        {/* Bandeau récapitulatif */}
         <div className="rounded-xl bg-emerald-50 border border-emerald-100 px-4 py-3 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <span className="text-2xl">📄</span>
             <div>
-              <p className="font-bold text-emerald-800">Catalogue produits en PDF</p>
+              <p className="font-bold text-emerald-800">{docTitle}</p>
               <p className="text-[11px] text-emerald-600">
                 {filtered.length} produit(s) sélectionné(s) · {promoCount} en promotion
               </p>
@@ -274,10 +325,43 @@ export default function ExportCatalogueModal({ isOpen, onClose }) {
           </span>
         </div>
 
-        {/* Deux colonnes : gauche = prix + recherche / droite = options */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="rounded-xl border-2 border-sky-200 bg-sky-50/60 p-3 space-y-2">
+          <p className="font-bold text-sky-900 text-xs">Filtrer par stock</p>
+          <div className="flex flex-wrap gap-2">
+            {STOCK_FILTERS.map(opt => {
+              const checked = stockFilter === opt.id;
+              const count = opt.id === 'stock' ? stockStats.inStock
+                : opt.id === 'zero' ? stockStats.outStock
+                : products.length;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setStockFilter(opt.id)}
+                  className={`px-3 py-2 rounded-lg border text-[11px] font-semibold flex items-center gap-2 ${
+                    checked
+                      ? 'bg-sky-600 text-white border-sky-600'
+                      : 'bg-white text-sky-800 border-sky-200 hover:bg-sky-100'
+                  }`}
+                >
+                  <span>{opt.label}</span>
+                  <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
+                    checked ? 'bg-white/25 text-white' : 'bg-sky-100 text-sky-800'
+                  }`}>
+                    {count}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+          <p className="text-[10px] text-sky-700">
+            {stockFilter === 'stock' && `Exporte uniquement les ${stockStats.inStock} produits ayant du stock.`}
+            {stockFilter === 'zero' && `Exporte uniquement les ${stockStats.outStock} produits en rupture de stock.`}
+            {stockFilter === 'all' && `Exporte les ${products.length} produits, avec ou sans stock.`}
+          </p>
+        </div>
 
-          {/* Colonne gauche */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div className="space-y-3">
             <div>
               <label className="block font-medium mb-1.5">Prix à afficher * <span className="font-normal text-gray-400">(un ou plusieurs)</span></label>
@@ -324,9 +408,21 @@ export default function ExportCatalogueModal({ isOpen, onClose }) {
             </div>
           </div>
 
-          {/* Colonne droite : options */}
           <div className="space-y-2">
             <p className="font-medium text-[11px] text-gray-700">Colonnes à inclure</p>
+
+            <label className="flex items-center gap-2 cursor-pointer bg-sky-50 border border-sky-200 rounded-lg px-3 py-2 hover:bg-sky-100">
+              <input
+                type="checkbox"
+                checked={withStock}
+                onChange={(e) => setWithStock(e.target.checked)}
+                className="w-4 h-4 accent-sky-600"
+              />
+              <span className="font-semibold text-sky-900">Quantité en stock</span>
+              <span className="ml-auto text-[10px] font-semibold text-sky-700 bg-white border border-sky-200 rounded-full px-2 py-0.5">
+                Recommandé
+              </span>
+            </label>
 
             <label className="flex items-center gap-2 cursor-pointer bg-gray-50 border border-gray-200 rounded-lg px-3 py-2 hover:bg-gray-100">
               <input
@@ -364,7 +460,6 @@ export default function ExportCatalogueModal({ isOpen, onClose }) {
           </div>
         </div>
 
-        {/* Filtre de prix — pleine largeur */}
         <div className="rounded-xl border-2 border-emerald-200 bg-emerald-50/50 p-3 space-y-2">
           <p className="font-bold text-emerald-900 text-xs">Filtrer par prix</p>
           <div className="grid grid-cols-3 gap-2">
@@ -407,7 +502,6 @@ export default function ExportCatalogueModal({ isOpen, onClose }) {
           </div>
         </div>
 
-        {/* Filtre promo — pleine largeur */}
         <div className="rounded-xl border-2 border-orange-200 bg-orange-50/70 p-3 space-y-1">
           <label className="flex items-center gap-2 cursor-pointer">
             <input
@@ -428,9 +522,8 @@ export default function ExportCatalogueModal({ isOpen, onClose }) {
           </p>
         </div>
 
-        {/* Note finale */}
         <div className="rounded-lg bg-emerald-50 border border-emerald-100 px-3 py-2 text-[11px] text-emerald-800 leading-relaxed">
-          Le PDF contient <strong>Code</strong>, <strong>Nom</strong> et les <strong>prix cochés</strong> (+ options cochées).
+          Le PDF contient <strong>Code</strong>, <strong>Nom</strong>, le <strong>Stock</strong> (si coché) et les <strong>prix cochés</strong>.
           Dans la boîte d'impression, choisissez <strong>« Enregistrer au format PDF »</strong>.
         </div>
       </div>
@@ -438,7 +531,6 @@ export default function ExportCatalogueModal({ isOpen, onClose }) {
   );
 }
 
-// Échappe le HTML pour éviter toute injection
 function escapeHtml(str) {
   return String(str ?? '')
     .replace(/&/g, '&amp;')
