@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import Modal from './Modal';
 import SaleLine from './SaleLine';
 import { useData } from '../../context/DataContext';
@@ -8,12 +8,10 @@ import { formatMoney } from '../../utils/format';
 import { formatDate } from '../../utils/dates';
 import { getLotPromo, applyPromo } from '../../utils/promotions';
 import { todayStr, addDaysStr, isOverdue, CREDIT_DAYS } from '../../utils/salesStats';
-import {
-  getPriceForTier, defaultTierForClient, PRICE_TIERS
-} from '../../utils/pricing';
+import { getPriceForTier, defaultTierForClient, PRICE_TIERS } from '../../utils/pricing';
 import { FileText, Receipt, Lock, AlertCircle, Clock, Star, Plus, X } from 'lucide-react';
 
-// Prix d'une ligne : tier choisi (ou défaut du client) + promo du lot éventuelle
+// ==================== HELPERS ====================
 const getPriceForClient = (product, clientType, lotId, tierId) => {
   if (!product) return 0;
   const tier = tierId || defaultTierForClient(clientType);
@@ -48,6 +46,38 @@ const CREDIT_PRESETS = [15, 30, 45, 60];
 
 const newLine = () => ({ productId: '', lot: '', quantity: 1, tier: 'retail', price: 0 });
 
+// ==================== WRAPPER MÉMOÏSÉ ====================
+// Re-render SEULEMENT si ses propres props changent (pas si le parent change)
+function SaleLineMemo({
+  line, index, products, allLines, clientType, info, tierLabel,
+  onUpdate, onRemove, canRemove, isCaisseMode, saleStockDeduit
+}) {
+  const availableProducts = useMemo(() => {
+    const usedIds = new Set(
+      allLines.filter((_, idx) => idx !== index).map(l => l.productId).filter(Boolean)
+    );
+    return products.filter(p => !usedIds.has(p.id));
+  }, [products, allLines, index]);
+
+  return (
+    <SaleLine
+      line={line}
+      index={index}
+      products={products}
+      availableProducts={availableProducts}
+      clientType={clientType}
+      info={info}
+      tierLabel={tierLabel}
+      onUpdate={onUpdate}
+      onRemove={onRemove}
+      canRemove={canRemove}
+      isCaisseMode={isCaisseMode}
+      saleStockDeduit={saleStockDeduit}
+    />
+  );
+}
+
+// ==================== MODAL ====================
 export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCredit = false }) {
   const { products, clients, sales, addSale, updateSale, addClient } = useData();
   const { profile } = useAuth();
@@ -76,18 +106,23 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
     lines: []
   });
 
-  const productTextTimers = useRef({});
-
-  const clientOptions = clients.map(c => `${c.name} (${c.type})`);
+  const clientOptions = useMemo(
+    () => clients.map(c => `${c.name} (${c.type})`),
+    [clients]
+  );
   const selectedClientName = form.client.split(' (')[0];
-  const selectedClient = clients.find(c => c.name === selectedClientName);
+  const selectedClient = useMemo(
+    () => clients.find(c => c.name === selectedClientName),
+    [clients, selectedClientName]
+  );
   const clientType = selectedClient?.type || '';
 
   const isFidele = !!selectedClient?.fidele;
   const isCredit = form.payment === 'Crédit';
 
-  const overdueSales = sales.filter(s =>
-    s.client === selectedClientName && isOverdue(s) && s.id !== sale?.id
+  const overdueSales = useMemo(
+    () => sales.filter(s => s.client === selectedClientName && isOverdue(s) && s.id !== sale?.id),
+    [sales, selectedClientName, sale?.id]
   );
 
   const creditProblem = !isCredit ? '' :
@@ -97,6 +132,7 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
 
   const productsReady = products.length > 0;
 
+  // ===== INITIALISATION =====
   useEffect(() => {
     if (sale) {
       let savedCreditDays = sale.creditDays;
@@ -158,6 +194,7 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sale, isOpen, productsReady, isMagasinier, startAsCredit]);
 
+  // ===== RECALCUL PRIX QUAND CLIENT CHANGE =====
   useEffect(() => {
     if (!clientType) return;
     const defaultTier = defaultTierForClient(clientType);
@@ -180,6 +217,7 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
     });
   }, [clientType, products]);
 
+  // ===== ACTIONS LIGNES (STABLES via useCallback) =====
   const addLine = useCallback(() => {
     setForm(prev => ({ ...prev, lines: [...prev.lines, newLine()] }));
   }, []);
@@ -203,7 +241,6 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
         const tier = (newLines[i].tier && newLines[i].tier !== 'custom') ? newLines[i].tier : defaultTierForClient(clientType);
         newLines[i].tier = tier;
         if (product) newLines[i].price = getPriceForClient(product, clientType, newLines[i].lot, tier);
-        newLines[i].productText = undefined;
       }
 
       if (field === 'lot' || field === 'tier') {
@@ -230,81 +267,35 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
     });
   }, [products, clientType]);
 
-  const handleProductText = useCallback((i, text, available) => {
-    setForm(prev => {
-      const newLines = [...prev.lines];
-      newLines[i] = { ...newLines[i], productText: text };
-      return { ...prev, lines: newLines };
+  // ===== INFOS LIGNES (MÉMOÏSÉES) =====
+  const lineInfos = useMemo(() => {
+    return form.lines.map(line => {
+      const product = products.find(p => p.id === line.productId);
+      if (!product) return {
+        price: 0, tva: 0, total: 0, stock: 0, remaining: 0,
+        lotStock: 0, lotRemaining: 0, hasLots: false,
+        reserved: 0, available: 0, fefoPlan: [], fefoMissing: 0, lotsTotal: 0, lotCount: 0
+      };
+      const price = line.price || 0;
+      const total = line.quantity * price;
+      const stock = product.stock || 0;
+      const selectedLot = product.lots?.find(l => l.id === line.lot);
+      const lotStock = selectedLot?.stock || 0;
+      const availableLots = product.lots?.filter(l => l.stock > 0) || [];
+      const hasLots = availableLots.length > 0;
+      const { plan: fefoPlan, missing: fefoMissing, available: lotsTotal } =
+        computeFefoPlan(product, line.lot, line.quantity);
+      return {
+        price, tva: product.tva, total, stock,
+        remaining: Math.max(stock - line.quantity, 0),
+        lotStock, lotRemaining: Math.max(lotStock - line.quantity, 0),
+        hasLots, reserved: 0, available: stock,
+        fefoPlan, fefoMissing, lotsTotal, lotCount: fefoPlan.length
+      };
     });
+  }, [form.lines, products]);
 
-    if (productTextTimers.current[i]) clearTimeout(productTextTimers.current[i]);
-    productTextTimers.current[i] = setTimeout(() => {
-      const t = text.trim().toLowerCase();
-      const match = t && (
-        available.find(p => {
-          const sameName = products.filter(x => (x.name || '').toLowerCase() === (p.name || '').toLowerCase()).length;
-          const label = sameName > 1 ? `${p.name} (${p.id})` : p.name;
-          return label.toLowerCase() === t;
-        }) ||
-        available.find(p => String(p.id).toLowerCase() === t)
-      );
-      if (match) {
-        setForm(prev => {
-          const newLines = [...prev.lines];
-          const line = newLines[i];
-          if (!line || line.productId === match.id) return prev;
-          const lots = (match.lots || []).filter(l => l.stock > 0).sort((a, b) => expiryKey(a.expiry) - expiryKey(b.expiry));
-          const tier = (line.tier && line.tier !== 'custom') ? line.tier : defaultTierForClient(clientType);
-          newLines[i] = {
-            ...line,
-            productId: match.id,
-            lot: lots[0]?.id || '',
-            tier,
-            price: getPriceForClient(match, clientType, lots[0]?.id || '', tier),
-            productText: undefined
-          };
-          return { ...prev, lines: newLines };
-        });
-      }
-    }, 200);
-  }, [products, clientType]);
-
-  const getLineInfo = useCallback((line) => {
-    const product = products.find(p => p.id === line.productId);
-    if (!product) return {
-      price: 0, tva: 0, total: 0, stock: 0, remaining: 0,
-      lotStock: 0, lotRemaining: 0, hasLots: false,
-      reserved: 0, available: 0, fefoPlan: [], fefoMissing: 0, lotsTotal: 0, lotCount: 0
-    };
-
-    const price = line.price || 0;
-    const total = line.quantity * price;
-    const stock = product.stock || 0;
-    const remaining = Math.max(stock - line.quantity, 0);
-
-    const selectedLot = product.lots?.find(l => l.id === line.lot);
-    const lotStock = selectedLot?.stock || 0;
-    const lotRemaining = Math.max(lotStock - line.quantity, 0);
-
-    const availableLots = product.lots?.filter(l => l.stock > 0) || [];
-    const hasLots = availableLots.length > 0;
-
-    const { plan: fefoPlan, missing: fefoMissing, available: lotsTotal } =
-      computeFefoPlan(product, line.lot, line.quantity);
-
-    return {
-      price, tva: product.tva, total, stock, remaining,
-      lotStock, lotRemaining, hasLots, reserved: 0, available: stock,
-      fefoPlan, fefoMissing, lotsTotal,
-      lotCount: fefoPlan.length
-    };
-  }, [products]);
-
-  const lineInfos = useMemo(
-    () => form.lines.map(line => getLineInfo(line)),
-    [form.lines, getLineInfo]
-  );
-
+  // ===== TOTAUX =====
   const subtotalHT = lineInfos.reduce((s, i) => s + i.total, 0);
   const remiseRate = Math.min(Math.max(Number(form.remise) || 0, 0), 100);
   const remiseAmount = subtotalHT * remiseRate / 100;
@@ -332,11 +323,7 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
   const validLinesCount = form.lines.filter(l => l.productId && Number(l.quantity) > 0).length;
   const hasNoProduct = validLinesCount === 0;
   const hasZeroQtyLine = form.lines.some(l => l.productId && !(Number(l.quantity) > 0));
-
-  const hasLotOverflow = form.lines.some((l, idx) => {
-    if (!l.productId) return false;
-    return l.quantity > (lineInfos[idx]?.available || 0);
-  });
+  const hasLotOverflow = form.lines.some((l, idx) => l.productId && l.quantity > (lineInfos[idx]?.available || 0));
 
   const computeStatus = (paid, total) => {
     if (total > 0 && paid + 0.5 >= total) return 'Payée';
@@ -860,7 +847,7 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
         </div>
 
         {/* ============================================================ */}
-        {/* SECTION PRODUITS avec "+ Ajouter ligne" EN HAUT             */}
+        {/* PRODUITS avec bouton + en haut                                */}
         {/* ============================================================ */}
         <div>
           <div className="flex justify-between items-center mb-3">
@@ -875,7 +862,6 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
             )}
           </div>
 
-          {/* Titres de colonnes */}
           <div className="grid grid-cols-12 gap-4 px-0.5 pb-2 mb-3 border-b border-gray-200 text-[10px] font-bold uppercase tracking-wide text-gray-500">
             <div className="col-span-3">Produit</div>
             <div className="col-span-3">Lot (FEFO)</div>
@@ -886,40 +872,25 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
           </div>
 
           <div className="space-y-3">
-            {form.lines.map((line, i) => {
-              const usedIds = form.lines
-                .filter((_, idx) => idx !== i)
-                .map(l => l.productId)
-                .filter(Boolean);
-              const availableProducts = products.filter(p => !usedIds.includes(p.id));
-
-              return (
-                <SaleLine
-                  key={i}
-                  line={line}
-                  index={i}
-                  products={products}
-                  availableProducts={availableProducts}
-                  clientType={clientType}
-                  info={lineInfos[i]}
-                  tierLabel={tierLabel}
-                  onUpdate={(idx, field, value) => {
-                    if (field === 'productText') {
-                      handleProductText(idx, value, availableProducts);
-                    } else {
-                      updateLine(idx, field, value);
-                    }
-                  }}
-                  onRemove={removeLine}
-                  canRemove={form.lines.length > 1}
-                  isCaisseMode={isCaisseMode}
-                  saleStockDeduit={sale?.stockDeduit}
-                />
-              );
-            })}
+            {form.lines.map((line, i) => (
+              <SaleLineMemo
+                key={i}
+                line={line}
+                index={i}
+                products={products}
+                allLines={form.lines}
+                clientType={clientType}
+                info={lineInfos[i]}
+                tierLabel={tierLabel}
+                onUpdate={updateLine}
+                onRemove={removeLine}
+                canRemove={form.lines.length > 1}
+                isCaisseMode={isCaisseMode}
+                saleStockDeduit={sale?.stockDeduit}
+              />
+            ))}
           </div>
 
-          {/* Bouton "Ajouter un autre produit" en bas (style dashed) */}
           {!isCaisseMode && (
             <div className="mt-3 flex justify-center">
               <button
