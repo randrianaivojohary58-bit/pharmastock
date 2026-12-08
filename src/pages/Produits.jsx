@@ -1,7 +1,8 @@
-import { useState } from 'react';
-import { Plus, Edit, Trash2, Upload, FileDown, PackagePlus, ClipboardCheck } from 'lucide-react';
+import { useState, useMemo } from 'react';
+import { Plus, Edit, Trash2, Upload, FileDown, PackagePlus, ClipboardCheck, ChevronLeft, ChevronRight } from 'lucide-react';
 import { useData, productLocations } from '../context/DataContext';
 import { useToast } from '../context/ToastContext';
+import { useDebounce } from '../hooks/useDebounce';
 import { friendlyDeleteError } from '../utils/Errors';
 import PageHeader from '../components/common/PageHeader';
 import SearchBox from '../components/common/SearchBox';
@@ -24,6 +25,8 @@ const TIER_LABELS = {
   retail: 'Détail'
 };
 
+const PAGE_SIZE = 50;
+
 export default function Produits() {
   const { products, deleteProduct } = useData();
   const { showToast } = useToast();
@@ -34,19 +37,43 @@ export default function Produits() {
   const [exportOpen, setExportOpen] = useState(false);
   const [editProduct, setEditProduct] = useState(null);
   const [deleteId, setDeleteId] = useState(null);
-  // Raccourcis : ajouter un lot / faire l'inventaire directement depuis un produit
   const [lotProductId, setLotProductId] = useState(null);
   const [inventoryProduct, setInventoryProduct] = useState(null);
+  const [page, setPage] = useState(1);
 
-  // Liste triée par ordre alphabétique du nom
-  const filtered = products
-    .filter(p => {
-      const matchSearch =
-        p.name.toLowerCase().includes(search.toLowerCase()) ||
-        p.id.toLowerCase().includes(search.toLowerCase());
-      return matchSearch && (!filterType || p.type === filterType);
-    })
-    .sort((a, b) => (a.name || '').localeCompare(b.name || '', 'fr', { sensitivity: 'base', numeric: true }));
+  // ⚡ Debounce : la liste n'est recalculée qu'après 300 ms sans frappe
+  const debouncedSearch = useDebounce(search, 300);
+
+  // ⚡ useMemo : recalcul uniquement si products / search / filterType changent
+  const filtered = useMemo(() => {
+    const q = debouncedSearch.toLowerCase().trim();
+    return products
+      .filter(p => {
+        const matchSearch = !q ||
+          (p.name || '').toLowerCase().includes(q) ||
+          (p.id || '').toLowerCase().includes(q);
+        return matchSearch && (!filterType || p.type === filterType);
+      })
+      .sort((a, b) => (a.name || '').localeCompare(b.name || '', 'fr', { sensitivity: 'base', numeric: true }));
+  }, [products, debouncedSearch, filterType]);
+
+  // ⚡ Prix mémoïsés : évite 4 appels à getPriceForTier par produit à chaque rendu
+  const priceCache = useMemo(() => {
+    const cache = new Map();
+    for (const p of filtered) {
+      cache.set(p.id, PRICE_TIERS.map(t => getPriceForTier(p, t.id)));
+    }
+    return cache;
+  }, [filtered]);
+
+  // Pagination
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const currentPage = Math.min(page, totalPages);
+  const pageStart = (currentPage - 1) * PAGE_SIZE;
+  const pageItems = filtered.slice(pageStart, pageStart + PAGE_SIZE);
+
+  // Réinitialise la page à 1 quand la recherche/le filtre change
+  if (page !== currentPage) setPage(currentPage);
 
   const handleDelete = async () => {
     if (!deleteId) return;
@@ -91,10 +118,10 @@ export default function Produits() {
         }
       />
 
-      <SearchBox value={search} onSearch={setSearch} placeholder="Rechercher un produit...">
+      <SearchBox value={search} onSearch={(v) => { setSearch(v); setPage(1); }} placeholder="Rechercher un produit...">
         <select
           value={filterType}
-          onChange={(e) => setFilterType(e.target.value)}
+          onChange={(e) => { setFilterType(e.target.value); setPage(1); }}
           className="h-10 px-3 bg-white border border-emerald-200 rounded-lg text-xs focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-200"
         >
           <option value="">Tous les types</option>
@@ -102,8 +129,16 @@ export default function Produits() {
         </select>
       </SearchBox>
 
+      {/* Compteur de résultats */}
+      <div className="mb-3 text-xs text-gray-500">
+        <strong>{filtered.length}</strong> produit(s) trouvé(s)
+        {filtered.length > PAGE_SIZE && (
+          <span> — page <strong>{currentPage}</strong> / {totalPages}</span>
+        )}
+      </div>
+
       <div className="bg-white rounded-2xl border border-emerald-100 shadow-sm">
-        <div>
+        <div className="overflow-x-auto">
           <table className="w-full text-xs">
             <thead className="sticky top-0 z-20 bg-emerald-600">
               <tr>
@@ -114,7 +149,6 @@ export default function Produits() {
                 <th className="px-4 py-3 text-left font-bold text-white">Prix achat</th>
                 <th className="px-4 py-3 text-left font-bold text-white">TVA</th>
 
-                {/* 4 niveaux de prix : Revendeur | mahasoa vaovao | salfa vohema | Détail */}
                 {PRICE_TIERS.map(t => {
                   const isDiscount = t.id === 'discount5' || t.id === 'discount10';
                   return (
@@ -146,10 +180,11 @@ export default function Produits() {
               </tr>
             </thead>
             <tbody>
-              {filtered.map(p => {
+              {pageItems.map(p => {
                 const lotsStock = (p.lots || []).reduce((s, l) => s + (l.stock || 0), 0);
                 const stockProduit = p.stock || 0;
                 const horsLot = stockProduit - lotsStock;
+                const prices = priceCache.get(p.id) || [];
 
                 return (
                   <tr
@@ -158,7 +193,6 @@ export default function Produits() {
                   >
                     <td className="px-4 py-3">
                       <div className="font-mono text-emerald-700 font-bold whitespace-nowrap">{p.id}</div>
-                      {/* Raccourcis visibles directement sous le code du produit */}
                       <div className="mt-1.5 flex gap-1">
                         <button
                           type="button"
@@ -192,8 +226,7 @@ export default function Produits() {
                       </span>
                     </td>
 
-                    {/* 4 niveaux de prix : mêmes valeurs que dans la vente */}
-                    {PRICE_TIERS.map(t => {
+                    {PRICE_TIERS.map((t, idx) => {
                       const isDiscount = t.id === 'discount5' || t.id === 'discount10';
                       return (
                         <td
@@ -206,21 +239,19 @@ export default function Produits() {
                                 : 'text-gray-700'
                           }`}
                         >
-                          {formatMoney(getPriceForTier(p, t.id))}
+                          {formatMoney(prices[idx] || 0)}
                         </td>
                       );
                     })}
 
                     <td className="px-4 py-3 bg-emerald-50">
                       <div className="flex flex-col gap-1 leading-tight">
-                        {/* En haut : quantité déjà en lots */}
                         <div className="flex items-center gap-1">
                           <span className="text-[10px] text-gray-500">En lots :</span>
                           <strong className={lotsStock <= 0 ? 'text-red-600' : lotsStock < 5 ? 'text-orange-600' : 'text-emerald-800'}>
                             {lotsStock} ctn
                           </strong>
                         </div>
-                        {/* En bas : reste sans lot (toujours affiché) */}
                         <div
                           className={`flex items-center gap-1 pt-1 border-t ${
                             horsLot > 0 ? 'border-orange-200' : horsLot < 0 ? 'border-red-200' : 'border-emerald-100'
@@ -287,6 +318,31 @@ export default function Produits() {
             </tbody>
           </table>
         </div>
+
+        {/* Pagination */}
+        {totalPages > 1 && (
+          <div className="flex items-center justify-between px-4 py-3 border-t border-emerald-100">
+            <span className="text-xs text-gray-500">
+              Page <strong>{currentPage}</strong> / {totalPages}
+            </span>
+            <div className="flex gap-1">
+              <button
+                onClick={() => setPage(p => Math.max(1, p - 1))}
+                disabled={currentPage === 1}
+                className="h-8 px-3 bg-white border border-gray-200 rounded-lg text-xs font-semibold flex items-center gap-1 hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                <ChevronLeft className="w-3 h-3" /> Précédent
+              </button>
+              <button
+                onClick={() => setPage(p => Math.min(totalPages, p + 1))}
+                disabled={currentPage === totalPages}
+                className="h-8 px-3 bg-white border border-gray-200 rounded-lg text-xs font-semibold flex items-center gap-1 hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                Suivant <ChevronRight className="w-3 h-3" />
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       <ProductModal isOpen={modalOpen} onClose={() => setModalOpen(false)} product={editProduct} />

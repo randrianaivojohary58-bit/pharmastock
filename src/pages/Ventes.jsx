@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useState, useMemo } from 'react';
 import { Plus, FileText, Edit, Trash2, DollarSign, User, Receipt } from 'lucide-react';
 import { useData } from '../context/DataContext';
 import { useToast } from '../context/ToastContext';
+import { useDebounce } from '../hooks/useDebounce';
 import { friendlyDeleteError } from '../utils/Errors';
 import PageHeader from '../components/common/PageHeader';
 import SearchBox from '../components/common/SearchBox';
@@ -26,20 +27,31 @@ export default function Ventes() {
   const [edit, setEdit] = useState(null);
   const [deleteId, setDeleteId] = useState(null);
 
-  const filtered = sales.filter(s =>
-    (s.number || '').toLowerCase().includes(search.toLowerCase()) ||
-    (s.client || '').toLowerCase().includes(search.toLowerCase())
-  );
+  // ⚡ Debounce de la recherche
+  const debouncedSearch = useDebounce(search, 300);
 
-  // Ventes du mois : normalise la date (timestamp ISO, YYYY-MM-DD, objet Date…)
-  const month = monthOf(todayStr());
-  const monthSales = sales.filter(s => isCounted(s) && monthOf(s.date) === month);
-  const totalMonth = monthSales.reduce((a, s) => a + saleTotal(s), 0);
-  const cartons = monthSales.reduce(
-    (a, s) => a + (s.products || []).reduce((b, p) => b + (p.quantity || 0), 0),
-    0
-  );
-  const totalRest = sales.reduce((a, s) => a + saleRest(s), 0);
+  // ⚡ useMemo : filtrage recalculé uniquement si sales/search change
+  const filtered = useMemo(() => {
+    const q = debouncedSearch.toLowerCase().trim();
+    if (!q) return sales;
+    return sales.filter(s =>
+      (s.number || '').toLowerCase().includes(q) ||
+      (s.client || '').toLowerCase().includes(q)
+    );
+  }, [sales, debouncedSearch]);
+
+  // ⚡ useMemo : stats du mois recalculées uniquement si sales change
+  const stats = useMemo(() => {
+    const month = monthOf(todayStr());
+    const monthSales = sales.filter(s => isCounted(s) && monthOf(s.date) === month);
+    const totalMonth = monthSales.reduce((a, s) => a + saleTotal(s), 0);
+    const cartons = monthSales.reduce(
+      (a, s) => a + (s.products || []).reduce((b, p) => b + (p.quantity || 0), 0),
+      0
+    );
+    const totalRest = sales.reduce((a, s) => a + saleRest(s), 0);
+    return { monthSales, totalMonth, cartons, totalRest };
+  }, [sales]);
 
   const handleDelete = async () => {
     if (!deleteId) return;
@@ -56,7 +68,6 @@ export default function Ventes() {
     }
   };
 
-  // Appelé par SaleModal après un enregistrement réussi
   const handleSaleComplete = (saleData, docType) => {
     if (docType === 'Proforma') {
       setInvoice({ ...saleData, isProforma: true });
@@ -91,23 +102,27 @@ export default function Ventes() {
 
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-5">
         <div className="overflow-hidden rounded-xl border-2 border-emerald-500 bg-emerald-50/60">
-          <MiniStat label="Ventes du mois" value={formatMoney(totalMonth)} />
+          <MiniStat label="Ventes du mois" value={formatMoney(stats.totalMonth)} />
         </div>
         <div className="overflow-hidden rounded-xl border-2 border-sky-500 bg-sky-50/60">
-          <MiniStat label="Nombre de ventes (mois)" value={monthSales.length} />
+          <MiniStat label="Nombre de ventes (mois)" value={stats.monthSales.length} />
         </div>
         <div className="overflow-hidden rounded-xl border-2 border-violet-500 bg-violet-50/60">
-          <MiniStat label="Cartons vendus (mois)" value={cartons} />
+          <MiniStat label="Cartons vendus (mois)" value={stats.cartons} />
         </div>
         <div className="overflow-hidden rounded-xl border-2 border-orange-500 bg-orange-50/60">
-          <MiniStat label="Reste à payer (crédits)" value={formatMoney(totalRest)} />
+          <MiniStat label="Reste à payer (crédits)" value={formatMoney(stats.totalRest)} />
         </div>
       </div>
 
       <SearchBox value={search} onSearch={setSearch} placeholder="Rechercher une vente..." />
 
+      <div className="mb-3 text-xs text-gray-500">
+        <strong>{filtered.length}</strong> vente(s) affichée(s)
+      </div>
+
       <div className="bg-white rounded-2xl border border-emerald-100 shadow-sm">
-        <div>
+        <div className="overflow-x-auto">
           <table className="w-full text-xs">
             <thead className="sticky top-0 z-20 bg-emerald-600">
               <tr>

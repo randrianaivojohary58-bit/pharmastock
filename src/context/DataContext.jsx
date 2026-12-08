@@ -1,12 +1,12 @@
-import { createContext, useContext, useState, useEffect, useMemo } from 'react';
+import { createContext, useContext, useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { supabase } from '../lib/supabase';
 import { useAuth } from './AuthContext';
 
 const DataContext = createContext({});
 
-// Supabase renvoie au maximum 1000 lignes par requête : on charge le catalogue par pages
-// pour que la liste des produits soit toujours complète (sinon les codes déjà existants
-// au-delà de 1000 produits ne sont pas vus et provoquent une erreur de doublon).
+// ==========================================
+// CHARGEMENT DU CATALOGUE (paginé)
+// ==========================================
 const fetchAllProducts = async () => {
   const pageSize = 1000;
   const all = [];
@@ -32,22 +32,21 @@ const mapProductRow = (p) => ({
   price: p.prix_vente,
   priceGrossiste: p.prix_grossiste || p.prix_vente,
   priceRevendeur: p.prix_revendeur || p.prix_vente,
-  priceDiscount5: Number(p.prix_remise_5) || 0,     // prix -5 % enregistré (0 = calculé)
-  priceDiscount10: Number(p.prix_remise_10) || 0,   // prix -10 % enregistré (0 = calculé)
+  priceDiscount5: Number(p.prix_remise_5) || 0,
+  priceDiscount10: Number(p.prix_remise_10) || 0,
   name: p.nom,
   rayon: p.emplacement?.rayon || '',
   allee: p.emplacement?.allee || '',
   etagere: p.emplacement?.etagere || '',
   casier: p.emplacement?.casier || '',
-  baseId: p.produit_base_id || null,            // fiche dont ce produit partage le stock (ex. la pièce)
-  facteur: Math.max(1, Number(p.facteur) || 1),  // 1 unité de cette fiche = facteur unités de la fiche de base
+  baseId: p.produit_base_id || null,
+  facteur: Math.max(1, Number(p.facteur) || 1),
   lots: (p.lots || []).map(l => ({
     id: l.numero_lot,
     expiry: l.date_expiration,
     stock: l.quantite,
     promoRate: Number(l.promo_pourcentage) || 0,
     _db_id: l.id,
-    // Emplacement propre au lot (Pièce > Équipement > Niveau > Case)
     rayon: l.emplacement?.rayon || '',
     allee: l.emplacement?.allee || '',
     etagere: l.emplacement?.etagere || '',
@@ -55,7 +54,6 @@ const mapProductRow = (p) => ({
   }))
 });
 
-// Emplacements d'un produit : ceux de ses lots en stock ; à défaut, celui de la fiche produit
 export const productLocations = (product) => {
   const label = (o) => [o?.rayon, o?.allee, o?.etagere, o?.casier]
     .map(v => String(v ?? '').trim()).filter(Boolean).join(' / ');
@@ -69,7 +67,7 @@ const mapClientRow = (c) => ({
   ...c,
   name: c.nom,
   status: c.statut,
-  creditDays: Number(c.credit_days ?? 15)   // ⬅️ délai de crédit par défaut
+  creditDays: Number(c.credit_days ?? 15)
 });
 
 const mapSaleRow = (s) => ({
@@ -82,11 +80,11 @@ const mapSaleRow = (s) => ({
   payment: s.type_paiement,
   status: s.statut,
   paid: s.montant_paye,
-  amountReceived: Number(s.montant_recu) || 0,    // argent reçu du client (espèces)
-  changeGiven: Number(s.monnaie_rendue) || 0,     // monnaie rendue
+  amountReceived: Number(s.montant_recu) || 0,
+  changeGiven: Number(s.monnaie_rendue) || 0,
   echeance: s.echeance,
   remiseRate: Number(s.remise) || 0,
-  creditDays: s.credit_days ?? null,   // ⬅️ délai de crédit personnalisé par vente
+  creditDays: s.credit_days ?? null,
   userName: s.user_name,
   stockDeduit: s.stock_deduit === true,
   products: (s.lignes || []).map(l => ({
@@ -99,18 +97,32 @@ const mapSaleRow = (s) => ({
   }))
 });
 
+const mapPurchaseRow = (p) => ({
+  id: p.id,
+  number: p.numero_facture,
+  date: p.date_achat,
+  supplier: p.fournisseur?.nom,
+  supplierId: p.fournisseur_id,
+  tvaRate: p.taux_tva,
+  remiseRate: p.remise,
+  status: p.statut,
+  userName: p.user_name,
+  products: (p.lignes || []).map(l => ({
+    productId: l.produit_id,
+    name: l.produit?.nom,
+    quantity: l.quantite,
+    price: l.prix_unitaire,
+    tva: l.taux_tva ?? p.taux_tva,
+    expiry: l.date_expiration
+  }))
+});
+
 // ==========================================
-// HELPER EXPORTÉ : stock réel = somme des lots
+// HELPERS EXPORTÉS
 // ==========================================
 export const stockFromLots = (product) =>
   (product?.lots || []).reduce((s, l) => s + (Number(l.stock) || 0), 0);
 
-// ==========================================
-// STOCK PARTAGÉ ENTRE FICHES (ex. boîte de 100 = 100 pièces)
-// Une fiche liée (baseId) n'a ni stock ni lot propres : on affiche ceux de la fiche de base,
-// divisés par le facteur (arrondi vers le bas). Le reste de l'application lit donc
-// product.stock et product.lots comme avant.
-// ==========================================
 const withDerivedStock = (list) => {
   const byId = new Map(list.map(p => [p.id, p]));
   return list.map(p => {
@@ -127,11 +139,13 @@ const withDerivedStock = (list) => {
   });
 };
 
+// ==========================================
+// PROVIDER
+// ==========================================
 export function DataProvider({ children }) {
   const { profile } = useAuth();
 
-  // rawProducts = lignes de la base ; products = même liste avec le stock des fiches liées calculé
-  const [rawProducts, setProducts] = useState([]);
+  const [rawProducts, setRawProducts] = useState([]);
   const products = useMemo(() => withDerivedStock(rawProducts), [rawProducts]);
   const [clients, setClients] = useState([]);
   const [suppliers, setSuppliers] = useState([]);
@@ -158,12 +172,15 @@ export function DataProvider({ children }) {
     fefoEnabled: true
   });
 
+  // Référence pour éviter les rechargements concurrents
+  const loadingRef = useRef(false);
+
   // ==========================================
-  // CHARGEMENT INITIAL
+  // CHARGEMENT INITIAL — PARALLÉLISÉ
   // ==========================================
   useEffect(() => {
     if (!profile) {
-      setProducts([]);
+      setRawProducts([]);
       setClients([]);
       setSuppliers([]);
       setSales([]);
@@ -176,24 +193,56 @@ export function DataProvider({ children }) {
     }
 
     async function loadAllData(silent = false) {
+      if (loadingRef.current) return;
+      loadingRef.current = true;
       if (!silent) setLoading(true);
+
       try {
-        const { data: settingsData } = await supabase
-          .from('settings').select('data').eq('id', 1).single();
-        if (settingsData?.data) setSettings(settingsData.data);
+        // ⚡ Toutes les requêtes en PARALLÈLE
+        const [
+          settingsRes,
+          locRes,
+          prodRes,
+          clientRes,
+          supRes,
+          saleRes,
+          purRes,
+          invRes,
+          jRes
+        ] = await Promise.all([
+          supabase.from('settings').select('data').eq('id', 1).maybeSingle(),
+          supabase.from('emplacements').select('*'),
+          fetchAllProducts(),
+          supabase.from('clients').select('*'),
+          supabase.from('fournisseurs').select('*'),
+          supabase
+            .from('ventes')
+            .select('*, client:clients(nom, type), lignes:lignes_vente(*, produit:produits(nom))')
+            .order('date_vente', { ascending: false })
+            .limit(500),
+          supabase
+            .from('achats')
+            .select('*, fournisseur:fournisseurs(nom), lignes:lignes_achat(*, produit:produits(nom))')
+            .order('date_achat', { ascending: false })
+            .limit(500),
+          supabase
+            .from('inventaires')
+            .select('*, produit:produits(nom)')
+            .order('date_inventaire', { ascending: false })
+            .limit(500),
+          supabase
+            .from('journal')
+            .select('*')
+            .order('date_action', { ascending: false })
+            .limit(50)
+        ]);
 
-        const { data: locData } = await supabase.from('emplacements').select('*');
-        if (locData) setLocations(locData);
-
-        const prodData = await fetchAllProducts();
-        if (prodData) setProducts(prodData.map(mapProductRow));
-
-        const { data: clientData } = await supabase.from('clients').select('*');
-        if (clientData) setClients(clientData.map(mapClientRow));
-
-        const { data: supData } = await supabase.from('fournisseurs').select('*');
-        if (supData) {
-          setSuppliers(supData.map(s => ({
+        if (settingsRes.data?.data) setSettings(settingsRes.data.data);
+        if (locRes.data) setLocations(locRes.data);
+        if (prodRes) setRawProducts(prodRes.map(mapProductRow));
+        if (clientRes.data) setClients(clientRes.data.map(mapClientRow));
+        if (supRes.data) {
+          setSuppliers(supRes.data.map(s => ({
             ...s,
             name: s.nom,
             status: s.statut,
@@ -201,52 +250,11 @@ export function DataProvider({ children }) {
             country: s.pays
           })));
         }
-
-        const { data: saleData } = await supabase
-          .from('ventes')
-          .select('*, client:clients(nom, type), lignes:lignes_vente(*, produit:produits(nom))')
-          .order('date_vente', { ascending: false });
-        if (saleData) setSales(saleData.map(mapSaleRow));
-
-        const { data: purData } = await supabase
-          .from('achats')
-          .select('*, fournisseur:fournisseurs(nom), lignes:lignes_achat(*, produit:produits(nom))')
-          .order('date_achat', { ascending: false });
-        if (purData) {
-          setPurchases(purData.map(p => ({
-            id: p.id,
-            number: p.numero_facture,
-            date: p.date_achat,
-            supplier: p.fournisseur?.nom,
-            supplierId: p.fournisseur_id,
-            tvaRate: p.taux_tva,
-            remiseRate: p.remise,
-            status: p.statut,
-            userName: p.user_name,
-            products: p.lignes.map(l => ({
-              productId: l.produit_id,
-              name: l.produit?.nom,
-              quantity: l.quantite,
-              price: l.prix_unitaire,
-            tva: l.taux_tva ?? p.taux_tva,
-              expiry: l.date_expiration
-            }))
-          })));
-        }
-
-        const { data: invData } = await supabase
-          .from('inventaires')
-          .select('*, produit:produits(nom)')
-          .order('date_inventaire', { ascending: false });
-        if (invData) setInventories(invData);
-
-        const { data: jData } = await supabase
-          .from('journal')
-          .select('*')
-          .order('date_action', { ascending: false })
-          .limit(50);
-        if (jData) {
-          setJournal(jData.map(j => ({
+        if (saleRes.data) setSales(saleRes.data.map(mapSaleRow));
+        if (purRes.data) setPurchases(purRes.data.map(mapPurchaseRow));
+        if (invRes.data) setInventories(invRes.data);
+        if (jRes.data) {
+          setJournal(jRes.data.map(j => ({
             id: j.id,
             date: j.date_action,
             type: j.type,
@@ -258,15 +266,19 @@ export function DataProvider({ children }) {
         console.error('Erreur de chargement:', error);
       } finally {
         if (!silent) setLoading(false);
+        loadingRef.current = false;
       }
     }
+
     loadAllData();
 
-    // Actualisation automatique (temps réel)
+    // ==========================================
+    // REALTIME — DEBOUNCE 2s (au lieu de 800ms)
+    // ==========================================
     let timer = null;
     const scheduleRefresh = () => {
       clearTimeout(timer);
-      timer = setTimeout(() => loadAllData(true), 800);
+      timer = setTimeout(() => loadAllData(true), 2000);
     };
 
     const WATCHED_TABLES = [
@@ -300,24 +312,14 @@ export function DataProvider({ children }) {
   }, [profile?.username]);
 
   // ==========================================
-  // HELPERS INTERNES
+  // HELPERS INTERNES (useCallback)
   // ==========================================
-  const reloadProducts = async () => {
+  const reloadProducts = useCallback(async () => {
     const data = await fetchAllProducts();
-    if (data) setProducts(data.map(mapProductRow));
-  };
+    if (data) setRawProducts(data.map(mapProductRow));
+  }, []);
 
-  const reloadSales = async () => {
-    const { data } = await supabase
-      .from('ventes')
-      .select('*, client:clients(nom, type), lignes:lignes_vente(*, produit:produits(nom))')
-      .order('date_vente', { ascending: false });
-    if (data) setSales(data.map(mapSaleRow));
-  };
-
-  // Ajuste le stock du produit d'une quantité (+/-) sans le recalculer depuis les lots :
-  // le reste "sans lot" du produit reste donc intact.
-  const adjustProductStock = async (productId, delta) => {
+  const adjustProductStock = useCallback(async (productId, delta) => {
     if (!delta) return;
     const { data: prod, error } = await supabase
       .from('produits')
@@ -331,22 +333,19 @@ export function DataProvider({ children }) {
       .update({ stock: next })
       .eq('id', productId);
     if (updErr) throw updErr;
-  };
+    // Mise à jour locale ciblée : pas de refetch complet
+    setRawProducts(prev => prev.map(p => p.id === productId ? { ...p, stock: next } : p));
+  }, []);
 
-  // Une ligne vendue sur une fiche liée (boîte de 100) se prélève sur la fiche de base (pièces)
-  const resolveStockTarget = (productId, qty) => {
+  const resolveStockTarget = useCallback((productId, qty) => {
     const prod = rawProducts.find(x => x.id === productId);
     if (prod?.baseId) {
       return { id: prod.baseId, qty: qty * Math.max(1, Number(prod.facteur) || 1) };
     }
     return { id: productId, qty };
-  };
+  }, [rawProducts]);
 
-  /**
-   * Déduit le stock des lots pour une liste de lignes de vente.
-   * Utilise FEFO (First Expired First Out) en commençant par le lot choisi.
-   */
-  const deductStockForLines = async (lignes) => {
+  const deductStockForLines = useCallback(async (lignes) => {
     for (const ligne of lignes) {
       const target = resolveStockTarget(ligne.produit_id, ligne.quantite);
       let remainingQty = target.qty;
@@ -383,20 +382,15 @@ export function DataProvider({ children }) {
         remainingQty -= deduct;
       }
 
-      // La ligne n'avait pas de lot : on enregistre celui qui a servi (FEFO), pour la facture et le ticket
       if (!ligne.lot_id && firstLotUsed && ligne.id) {
         await supabase.from('lignes_vente').update({ lot_id: firstLotUsed }).eq('id', ligne.id);
       }
 
-      // Le stock du produit baisse seulement de la quantité prélevée sur les lots
       await adjustProductStock(target.id, -(target.qty - remainingQty));
     }
-  };
+  }, [resolveStockTarget, adjustProductStock]);
 
-  /**
-   * Restitue le stock des lots pour une liste de lignes de vente.
-   */
-  const restoreStockForLines = async (lignes) => {
+  const restoreStockForLines = useCallback(async (lignes) => {
     for (const ligne of lignes) {
       const target = resolveStockTarget(ligne.produit_id, ligne.quantite);
       let restored = 0;
@@ -427,27 +421,25 @@ export function DataProvider({ children }) {
           restored = target.qty;
         }
       }
-
-      // Le stock du produit remonte seulement de la quantité remise dans un lot
       await adjustProductStock(target.id, restored);
     }
-  };
+  }, [resolveStockTarget, adjustProductStock]);
 
   // ==========================================
   // JOURNAL
   // ==========================================
-  const logJournal = async (type, title, description) => {
+  const logJournal = useCallback(async (type, title, description) => {
     setJournal(prev => [
       { id: Date.now(), date: new Date().toISOString(), type, title, description },
-      ...prev
+      ...prev.slice(0, 49)
     ]);
     await supabase.from('journal').insert([{ type, titre: title, description }]);
-  };
+  }, []);
 
   // ==========================================
   // PARAMÈTRES
   // ==========================================
-  const updateSettings = async (newSettings) => {
+  const updateSettings = useCallback(async (newSettings) => {
     setSettings(newSettings);
     try {
       const { error } = await supabase.from('settings').upsert({
@@ -460,12 +452,12 @@ export function DataProvider({ children }) {
       console.error('Erreur sauvegarde paramètres:', error);
       return { success: false, error };
     }
-  };
+  }, [logJournal]);
 
   // ==========================================
   // EMPLACEMENTS
   // ==========================================
-  const getOrCreateLocation = async (rayon, allee, etagere, casier) => {
+  const getOrCreateLocation = useCallback(async (rayon, allee, etagere, casier) => {
     const r = (rayon || '').trim();
     const a = (allee || '').trim();
     const e = (etagere || '').trim();
@@ -485,20 +477,18 @@ export function DataProvider({ children }) {
       return newLoc.id;
     }
     return null;
-  };
+  }, [locations]);
 
   // ==========================================
   // PRODUITS
   // ==========================================
-  const addProduct = async (data) => {
+  const addProduct = useCallback(async (data) => {
     try {
       const existingProduct = products.find(p => p.id === data.code);
 
       if (existingProduct) {
         if (!data.expiry || data.stock <= 0) {
-          throw new Error(
-            "Veuillez saisir une date de péremption et une quantité supérieure à 0 pour ajouter un lot."
-          );
+          throw new Error("Veuillez saisir une date de péremption et une quantité supérieure à 0 pour ajouter un lot.");
         }
 
         const { data: newLot, error: lotError } = await supabase
@@ -534,13 +524,10 @@ export function DataProvider({ children }) {
           ]
         };
 
-        setProducts(prev => prev.map(p => p.id === existingProduct.id ? updatedProduct : p));
-
+        setRawProducts(prev => prev.map(p => p.id === existingProduct.id ? updatedProduct : p));
         logJournal('Lot', 'Nouveau lot ajouté', `${data.name} - Lot ${newLot.numero_lot}`);
-
         return updatedProduct;
       } else {
-        // Vérification directement en base : la liste locale peut être incomplète ou en retard
         const { data: dup } = await supabase
           .from('produits')
           .select('id')
@@ -600,10 +587,8 @@ export function DataProvider({ children }) {
         }
 
         const createdProduct = { ...data, id: newDb.id, emplacement_id: emplacementId, lots: initialLots, baseId: data.baseId || null, facteur: data.baseId ? Math.max(1, Number(data.facteur) || 1) : 1 };
-        setProducts(prev => [...prev, createdProduct]);
-
+        setRawProducts(prev => [...prev, createdProduct]);
         logJournal('Produit', 'Nouveau produit', data.name);
-
         return createdProduct;
       }
     } catch (error) {
@@ -613,11 +598,10 @@ export function DataProvider({ children }) {
       }
       throw error;
     }
-  };
+  }, [products, getOrCreateLocation, reloadProducts, logJournal]);
 
-  const addProductsBulk = async (rows) => {
+  const addProductsBulk = useCallback(async (rows) => {
     const existingIds = new Set(products.map(p => p.id));
-
     let next = products.reduce((max, p) => {
       const m = /^PRD-(\d+)$/.exec(p.id || '');
       return m ? Math.max(max, Number(m[1])) : max;
@@ -669,22 +653,19 @@ export function DataProvider({ children }) {
       }
     }
     return { created, skipped };
-  };
+  }, [products, getOrCreateLocation, reloadProducts, logJournal]);
 
-  // Met à jour seulement la TVA d'un produit (utilisé par le formulaire d'achat)
-  const updateProductTva = async (id, tva) => {
+  const updateProductTva = useCallback(async (id, tva) => {
     const rate = Number(tva);
     const { error } = await supabase.from('produits').update({ tva: rate }).eq('id', id);
     if (error) throw error;
-    setProducts(prev => prev.map(p => (p.id === id ? { ...p, tva: rate } : p)));
+    setRawProducts(prev => prev.map(p => (p.id === id ? { ...p, tva: rate } : p)));
     logJournal('Produit', 'TVA du produit modifiée', `${id} → ${rate} %`);
-  };
+  }, [logJournal]);
 
-  const updateProduct = async (id, data) => {
+  const updateProduct = useCallback(async (id, data) => {
     try {
       const emplacementId = await getOrCreateLocation(data.rayon, data.allee, data.etagere, data.casier);
-
-      // Lien de stock partagé (ex. boîte de 100 → pièce) : contrôles, puis transfert du stock existant
       const old = rawProducts.find(p => p.id === id);
       const oldBase = old?.baseId || null;
       const newBase = data.baseId || null;
@@ -723,7 +704,6 @@ export function DataProvider({ children }) {
       if (error) throw error;
 
       if (transfer) {
-        // Le stock et les lots propres de la fiche passent sur la fiche de base (× facteur)
         const { data: cur } = await supabase.from('produits').select('stock').eq('id', id).maybeSingle();
         const ownStock = Number(cur?.stock) || 0;
         const { data: ownLots, error: lotsErr } = await supabase.from('lots').select('id, quantite').eq('produit_id', id);
@@ -742,7 +722,7 @@ export function DataProvider({ children }) {
         return;
       }
 
-      setProducts(prev => prev.map(p =>
+      setRawProducts(prev => prev.map(p =>
         p.id === id ? { ...p, ...data, emplacement_id: emplacementId } : p
       ));
       logJournal('Produit', 'Produit modifié', data.name);
@@ -750,11 +730,9 @@ export function DataProvider({ children }) {
       console.error('Erreur updateProduct:', error);
       throw error;
     }
-  };
+  }, [rawProducts, getOrCreateLocation, adjustProductStock, reloadProducts, logJournal]);
 
-  const updateProductPrices = async (id, prices) => {
-    // Si le prix de vente change (ex. nouvel achat), les prix remisés enregistrés ne sont plus valables :
-    // on les efface pour qu'ils soient recalculés, sauf si de nouvelles valeurs sont fournies.
+  const updateProductPrices = useCallback(async (id, prices) => {
     const current = products.find(p => p.id === id);
     const priceChanged = current && prices.price !== undefined && Number(current.price) !== Number(prices.price);
     const d5 = prices.priceDiscount5 !== undefined ? Number(prices.priceDiscount5) || 0 : (priceChanged ? 0 : undefined);
@@ -771,22 +749,22 @@ export function DataProvider({ children }) {
 
     const { error } = await supabase.from('produits').update(patch).eq('id', id);
     if (error) throw error;
-    setProducts(prev => prev.map(p => p.id === id
+    setRawProducts(prev => prev.map(p => p.id === id
       ? { ...p, ...prices, ...(d5 !== undefined ? { priceDiscount5: d5 } : {}), ...(d10 !== undefined ? { priceDiscount10: d10 } : {}) }
       : p));
-  };
+  }, [products]);
 
-  const deleteProduct = async (id) => {
+  const deleteProduct = useCallback(async (id) => {
     const { error } = await supabase.from('produits').delete().eq('id', id);
     if (error) throw error;
-    setProducts(prev => prev.filter(p => p.id !== id));
+    setRawProducts(prev => prev.filter(p => p.id !== id));
     logJournal('Produit', 'Produit supprimé', id);
-  };
+  }, [logJournal]);
 
   // ==========================================
   // CLIENTS
   // ==========================================
-  const addClient = async (data) => {
+  const addClient = useCallback(async (data) => {
     const creditDays = Number(data.creditDays) || 15;
     const { data: newDb, error } = await supabase
       .from('clients')
@@ -798,7 +776,7 @@ export function DataProvider({ children }) {
         email: data.email,
         nif: data.nif,
         fidele: data.fidele,
-        credit_days: creditDays,   // ⬅️ délai de crédit par défaut
+        credit_days: creditDays,
         statut: 'Actif'
       }])
       .select()
@@ -818,9 +796,9 @@ export function DataProvider({ children }) {
     setClients(prev => [...prev, created]);
     logJournal('Client', 'Nouveau client', data.name);
     return created;
-  };
+  }, [logJournal]);
 
-  const updateClient = async (id, data) => {
+  const updateClient = useCallback(async (id, data) => {
     const creditDays = Number(data.creditDays) || 15;
     const { error } = await supabase
       .from('clients')
@@ -832,7 +810,7 @@ export function DataProvider({ children }) {
         email: data.email,
         nif: data.nif,
         fidele: data.fidele,
-        credit_days: creditDays   // ⬅️ délai de crédit par défaut
+        credit_days: creditDays
       })
       .eq('id', id);
     if (!error) {
@@ -844,19 +822,19 @@ export function DataProvider({ children }) {
       } : c));
       logJournal('Client', 'Client modifié', data.name);
     }
-  };
+  }, [logJournal]);
 
-  const deleteClient = async (id) => {
+  const deleteClient = useCallback(async (id) => {
     const { error } = await supabase.from('clients').delete().eq('id', id);
     if (error) throw error;
     setClients(prev => prev.filter(c => c.id !== id));
     logJournal('Client', 'Client supprimé', id);
-  };
+  }, [logJournal]);
 
   // ==========================================
   // FOURNISSEURS
   // ==========================================
-  const addSupplier = async (data) => {
+  const addSupplier = useCallback(async (data) => {
     const { data: newDb, error } = await supabase
       .from('fournisseurs')
       .insert([{
@@ -875,9 +853,9 @@ export function DataProvider({ children }) {
     if (newDb) {
       setSuppliers(prev => [...prev, { ...data, id: newDb.id, status: 'Actif' }]);
     }
-  };
+  }, []);
 
-  const updateSupplier = async (id, data) => {
+  const updateSupplier = useCallback(async (id, data) => {
     const { error } = await supabase
       .from('fournisseurs')
       .update({
@@ -892,22 +870,21 @@ export function DataProvider({ children }) {
       .eq('id', id);
     if (error) throw error;
     setSuppliers(prev => prev.map(s => s.id === id ? { ...s, ...data } : s));
+  }, []);
 
-  };
-
-  const deleteSupplier = async (id) => {
+  const deleteSupplier = useCallback(async (id) => {
     const { error } = await supabase.from('fournisseurs').delete().eq('id', id);
     if (error) throw error;
     setSuppliers(prev => prev.filter(s => s.id !== id));
     logJournal('Fournisseur', 'Fournisseur supprimé', id);
-  };
+  }, [logJournal]);
 
   // ==========================================
   // EMPLACEMENTS (CRUD)
   // ==========================================
   const locationLabel = (d) => [d.rayon, d.allee, d.etagere, d.casier].filter(Boolean).join(' / ');
 
-  const addLocation = async (data) => {
+  const addLocation = useCallback(async (data) => {
     const { data: newDb, error } = await supabase
       .from('emplacements')
       .insert([{
@@ -924,9 +901,9 @@ export function DataProvider({ children }) {
       setLocations(prev => [...prev, newDb]);
       logJournal('Emplacement', 'Nouvel emplacement', locationLabel(data));
     }
-  };
+  }, [logJournal]);
 
-  const updateLocation = async (id, data) => {
+  const updateLocation = useCallback(async (id, data) => {
     const { error } = await supabase
       .from('emplacements')
       .update({
@@ -940,31 +917,23 @@ export function DataProvider({ children }) {
     if (error) throw error;
     setLocations(prev => prev.map(l => l.id === id ? { ...l, ...data } : l));
     logJournal('Emplacement', 'Emplacement modifié', locationLabel(data));
-  };
+  }, [logJournal]);
 
-  const deleteLocation = async (id) => {
+  const deleteLocation = useCallback(async (id) => {
     const { error } = await supabase.from('emplacements').delete().eq('id', id);
     if (error) throw error;
     setLocations(prev => prev.filter(l => l.id !== id));
     logJournal('Emplacement', 'Emplacement supprimé', id);
-  };
+  }, [logJournal]);
 
   // ==========================================
   // LOTS (CRUD)
   // ==========================================
-  const syncProductStock = async (productId, totalStock) => {
-    const { error } = await supabase
-      .from('produits')
-      .update({ stock: totalStock })
-      .eq('id', productId);
-    if (error) throw error;
-  };
-
-  // Emplacement d'un lot : créé / retrouvé à partir des 4 niveaux, ou aucun si tout est vide
-  const lotLocationId = async (d) => {
+  const lotLocationId = useCallback(async (d) => {
     const has = [d.rayon, d.allee, d.etagere, d.casier].some(v => String(v ?? '').trim());
     return has ? await getOrCreateLocation(d.rayon, d.allee, d.etagere, d.casier) : null;
-  };
+  }, [getOrCreateLocation]);
+
   const lotLocationFields = (d) => ({
     rayon: String(d.rayon ?? '').trim(),
     allee: String(d.allee ?? '').trim(),
@@ -972,7 +941,7 @@ export function DataProvider({ children }) {
     casier: String(d.casier ?? '').trim()
   });
 
-  const addLot = async (data) => {
+  const addLot = useCallback(async (data) => {
     const emplacementId = await lotLocationId(data);
     const { data: newDb, error } = await supabase
       .from('lots')
@@ -988,9 +957,7 @@ export function DataProvider({ children }) {
       .single();
     if (error) throw error;
     if (newDb) {
-      // Le stock du produit ne change pas : un lot répartit seulement une partie du stock existant.
-
-      setProducts(prev => prev.map(p => {
+      setRawProducts(prev => prev.map(p => {
         if (p.id === data.productId) {
           const newLots = [
             ...p.lots,
@@ -1009,9 +976,9 @@ export function DataProvider({ children }) {
       }));
       logJournal('Lot', 'Lot ajouté', data.lotNumber);
     }
-  };
+  }, [lotLocationId, logJournal]);
 
-  const updateLot = async (productId, lotId, data) => {
+  const updateLot = useCallback(async (productId, lotId, data) => {
     const product = products.find(p => p.id === productId);
     const lot = product?.lots.find(l => l.id === lotId);
     if (!lot || !lot._db_id) return;
@@ -1027,32 +994,27 @@ export function DataProvider({ children }) {
       })
       .eq('id', lot._db_id);
     if (error) throw error;
-    {
-      // Le stock du produit ne change pas : seule la répartition entre lots change.
+    setRawProducts(prev => prev.map(p => {
+      if (p.id === productId) {
+        const newLots = p.lots.map(l =>
+          l.id === lotId
+            ? { ...l, id: data.lotNumber, stock: data.quantity, expiry: data.expiry || null, promoRate: Number(data.promoRate) || 0, ...lotLocationFields(data) }
+            : l
+        );
+        return { ...p, lots: newLots };
+      }
+      return p;
+    }));
+    logJournal('Lot', 'Lot modifié', data.lotNumber);
+  }, [products, lotLocationId, logJournal]);
 
-      setProducts(prev => prev.map(p => {
-        if (p.id === productId) {
-          const newLots = p.lots.map(l =>
-            l.id === lotId
-              ? { ...l, id: data.lotNumber, stock: data.quantity, expiry: data.expiry || null, promoRate: Number(data.promoRate) || 0, ...lotLocationFields(data) }
-              : l
-          );
-          return { ...p, lots: newLots };
-        }
-        return p;
-      }));
-      logJournal('Lot', 'Lot modifié', data.lotNumber);
-    }
-  };
-
-  const deleteLot = async (productId, lotId) => {
+  const deleteLot = useCallback(async (productId, lotId) => {
     const product = products.find(p => p.id === productId);
     const lot = product?.lots.find(l => l.id === lotId);
     if (!lot || !lot._db_id) throw new Error('Lot introuvable');
     const { error } = await supabase.from('lots').delete().eq('id', lot._db_id);
     if (error) throw error;
-    // Le stock du produit ne change pas : la quantité du lot supprimé redevient « sans lot ».
-    setProducts(prev => prev.map(p => {
+    setRawProducts(prev => prev.map(p => {
       if (p.id === productId) {
         const newLots = p.lots.filter(l => l.id !== lotId);
         return { ...p, lots: newLots };
@@ -1060,12 +1022,12 @@ export function DataProvider({ children }) {
       return p;
     }));
     logJournal('Lot', 'Lot supprimé', lotId);
-  };
+  }, [products, logJournal]);
 
   // ==========================================
   // INVENTAIRES
   // ==========================================
-  const addInventory = async (data) => {
+  const addInventory = useCallback(async (data) => {
     const { data: newDb, error } = await supabase
       .from('inventaires')
       .insert([{
@@ -1086,42 +1048,39 @@ export function DataProvider({ children }) {
       setInventories(prev => [newDb, ...prev]);
       const invProd = rawProducts.find(p => p.id === data.productId);
       if (invProd?.baseId) {
-        // Fiche liée (ex. boîte de 100) : la quantité comptée est en boîtes, le stock réel est sur la fiche de base.
-        // Nouveau stock de base = boîtes comptées × facteur, en gardant les unités isolées (reste de la division).
         const f = Math.max(1, Number(invProd.facteur) || 1);
         const { data: baseRow } = await supabase.from('produits').select('stock').eq('id', invProd.baseId).maybeSingle();
         const remainder = (Number(baseRow?.stock) || 0) % f;
         const newBaseStock = (Number(data.physical) || 0) * f + remainder;
         const { error: baseErr } = await supabase.from('produits').update({ stock: newBaseStock }).eq('id', invProd.baseId);
         if (baseErr) throw baseErr;
-        setProducts(prev => prev.map(p =>
+        setRawProducts(prev => prev.map(p =>
           p.id === invProd.baseId ? { ...p, stock: newBaseStock } : p
         ));
       } else {
         await supabase.from('produits').update({ stock: data.physical }).eq('id', data.productId);
-        setProducts(prev => prev.map(p =>
+        setRawProducts(prev => prev.map(p =>
           p.id === data.productId ? { ...p, stock: data.physical } : p
         ));
       }
       logJournal('Inventaire', 'Nouvel inventaire', `${data.reference} — ${data.physical} ctn`);
       return newDb;
     }
-  };
+  }, [rawProducts, profile, logJournal]);
 
-  const deleteInventory = async (id) => {
+  const deleteInventory = useCallback(async (id) => {
     const { error } = await supabase.from('inventaires').delete().eq('id', id);
     if (!error) {
       setInventories(prev => prev.filter(i => i.id !== id));
       logJournal('Inventaire', 'Inventaire supprimé', id);
     }
-  };
+  }, [logJournal]);
 
   // ==========================================
   // VENTES
   // ==========================================
-  const addSale = async (saleData) => {
+  const addSale = useCallback(async (saleData) => {
     try {
-      // Garde-fou : jamais de vente sans produit
       if (!Array.isArray(saleData.products) || !saleData.products.some(p => Number(p.quantity) > 0)) {
         throw new Error('Une vente doit contenir au moins un produit.');
       }
@@ -1140,7 +1099,7 @@ export function DataProvider({ children }) {
           monnaie_rendue: Number(saleData.changeGiven) > 0 ? Number(saleData.changeGiven) : null,
           echeance: saleData.echeance,
           remise: Number(saleData.remiseRate) || 0,
-          credit_days: saleData.creditDays ?? null,   // ⬅️ délai de crédit personnalisé
+          credit_days: saleData.creditDays ?? null,
           user_name: profile?.name || 'Inconnu',
           stock_deduit: isPaidNow
         }])
@@ -1162,10 +1121,18 @@ export function DataProvider({ children }) {
 
       if (isPaidNow) {
         await deductStockForLines(insertedLignes?.length ? insertedLignes : lignes);
-        await reloadProducts();
       }
 
-      await reloadSales();
+      // ⚡ Récupération ciblée : seulement la vente qu'on vient de créer
+      const { data: fullSale } = await supabase
+        .from('ventes')
+        .select('*, client:clients(nom, type), lignes:lignes_vente(*, produit:produits(nom))')
+        .eq('id', venteDb.id)
+        .single();
+      if (fullSale) {
+        const mapped = mapSaleRow(fullSale);
+        setSales(prev => [mapped, ...prev]);
+      }
 
       logJournal(
         'Vente',
@@ -1176,9 +1143,9 @@ export function DataProvider({ children }) {
       console.error('Erreur addSale:', err);
       throw err;
     }
-  };
+  }, [deductStockForLines, profile, logJournal]);
 
-  const updateSale = async (id, saleData) => {
+  const updateSale = useCallback(async (id, saleData) => {
     const cashierName = profile?.name || 'Inconnu';
     try {
       const { data: currentSale, error: fetchErr } = await supabase
@@ -1224,7 +1191,6 @@ export function DataProvider({ children }) {
         lignesForStock = inserted;
       }
 
-      // Garde-fou : une vente ne peut pas se retrouver sans produit
       if (!lignesForStock || lignesForStock.length === 0) {
         throw new Error('Une vente doit contenir au moins un produit.');
       }
@@ -1235,7 +1201,7 @@ export function DataProvider({ children }) {
         montant_paye: saleData.paid,
         echeance: saleData.echeance,
         stock_deduit: nextDeductedFlag,
-        credit_days: saleData.creditDays ?? null   // ⬅️ délai de crédit personnalisé
+        credit_days: saleData.creditDays ?? null
       };
       if (saleData.remiseRate !== undefined) headerUpdate.remise = Number(saleData.remiseRate) || 0;
       if (saleData.amountReceived !== undefined) {
@@ -1254,30 +1220,19 @@ export function DataProvider({ children }) {
 
       if (!alreadyDeducted && willBePaid) {
         await deductStockForLines(lignesForStock);
-        await reloadProducts();
       } else if (alreadyDeducted && willBePending) {
         await restoreStockForLines(currentSale.lignes);
-        await reloadProducts();
       }
 
-      if (canRewriteLines) {
-        await reloadSales();
-      } else {
-        setSales(prevSales =>
-          prevSales.map(s => s.id === id ? {
-            ...s,
-            payment: saleData.payment,
-            status: saleData.status,
-            paid: saleData.paid,
-            amountReceived: saleData.amountReceived ?? s.amountReceived,
-            changeGiven: saleData.changeGiven ?? s.changeGiven,
-            echeance: saleData.echeance,
-            remiseRate: saleData.remiseRate ?? s.remiseRate,
-            creditDays: saleData.creditDays ?? s.creditDays,
-            userName: willBePaid ? cashierName : s.userName,
-            stockDeduit: nextDeductedFlag
-          } : s)
-        );
+      // ⚡ Rechargement ciblé de la vente modifiée
+      const { data: fullSale } = await supabase
+        .from('ventes')
+        .select('*, client:clients(nom, type), lignes:lignes_vente(*, produit:produits(nom))')
+        .eq('id', id)
+        .single();
+      if (fullSale) {
+        const mapped = mapSaleRow(fullSale);
+        setSales(prev => prev.map(s => s.id === id ? mapped : s));
       }
 
       logJournal(
@@ -1289,9 +1244,9 @@ export function DataProvider({ children }) {
       console.error('Erreur updateSale:', err);
       throw err;
     }
-  };
+  }, [deductStockForLines, restoreStockForLines, profile, logJournal]);
 
-  const deleteSale = async (id) => {
+  const deleteSale = useCallback(async (id) => {
     const { data: currentSale, error: fetchErr } = await supabase
       .from('ventes')
       .select('*, lignes:lignes_vente(*)')
@@ -1304,17 +1259,16 @@ export function DataProvider({ children }) {
 
     if (currentSale?.stock_deduit) {
       await restoreStockForLines(currentSale.lignes);
-      await reloadProducts();
     }
 
     setSales(prev => prev.filter(s => s.id !== id));
     logJournal('Vente', 'Vente supprimée', `${id} par ${profile?.name || 'Inconnu'}`);
-  };
+  }, [restoreStockForLines, profile, logJournal]);
 
   // ==========================================
   // ACHATS
   // ==========================================
-  const addPurchase = async (purchaseData) => {
+  const addPurchase = useCallback(async (purchaseData) => {
     const { data: achatDb, error: achatErr } = await supabase
       .from('achats')
       .insert([{
@@ -1333,8 +1287,6 @@ export function DataProvider({ children }) {
       throw achatErr;
     }
 
-    // Achat sur une fiche liée (ex. 5 boîtes de 100) : le stock entre sur la fiche de base (500 pièces),
-    // au prix unitaire de base, pour que le total de la ligne reste identique.
     const lignes = purchaseData.products.map(p => {
       const prod = rawProducts.find(x => x.id === p.productId);
       const f = prod?.baseId ? Math.max(1, Number(prod.facteur) || 1) : 1;
@@ -1343,7 +1295,7 @@ export function DataProvider({ children }) {
         produit_id: prod?.baseId || p.productId,
         quantite: p.quantity * f,
         prix_unitaire: f > 1 ? Math.round((p.price / f) * 100) / 100 : p.price,
-        taux_tva: p.tva ?? purchaseData.tvaRate      // TVA propre à chaque ligne
+        taux_tva: p.tva ?? purchaseData.tvaRate
       };
     });
     const { error: lignesErr } = await supabase.from('lignes_achat').insert(lignes);
@@ -1352,38 +1304,30 @@ export function DataProvider({ children }) {
       throw lignesErr;
     }
 
+    // ⚡ Récupération ciblée de l'achat créé
     const { data: purDataUpdated } = await supabase
       .from('achats')
       .select('*, fournisseur:fournisseurs(nom), lignes:lignes_achat(*, produit:produits(nom))')
-      .order('date_achat', { ascending: false });
+      .eq('id', achatDb.id)
+      .single();
     if (purDataUpdated) {
-      setPurchases(purDataUpdated.map(p => ({
-        id: p.id,
-        number: p.numero_facture,
-        date: p.date_achat,
-        supplier: p.fournisseur?.nom,
-        supplierId: p.fournisseur_id,
-        tvaRate: p.taux_tva,
-        remiseRate: p.remise,
-        status: p.statut,
-        userName: p.user_name,
-        products: p.lignes.map(l => ({
-          productId: l.produit_id,
-          name: l.produit?.nom,
-          quantity: l.quantite,
-          price: l.prix_unitaire,
-            tva: l.taux_tva ?? p.taux_tva,
-          expiry: l.date_expiration
-        }))
-      })));
+      const mapped = mapPurchaseRow(purDataUpdated);
+      setPurchases(prev => [mapped, ...prev]);
     }
 
-    const { data: prodData } = await supabase.from('produits').select('id, stock').range(0, 4999);
-    if (prodData) {
-      setProducts(prev => prev.map(p => {
-        const updated = prodData.find(n => n.id === p.id);
-        return updated ? { ...p, stock: updated.stock } : p;
-      }));
+    // ⚡ Mise à jour locale du stock (au lieu de recharger 5000 produits)
+    const productIds = [...new Set(lignes.map(l => l.produit_id))];
+    if (productIds.length > 0) {
+      const { data: stocks } = await supabase
+        .from('produits')
+        .select('id, stock')
+        .in('id', productIds);
+      if (stocks) {
+        const stockMap = new Map(stocks.map(s => [s.id, s.stock]));
+        setRawProducts(prev => prev.map(p =>
+          stockMap.has(p.id) ? { ...p, stock: stockMap.get(p.id) } : p
+        ));
+      }
     }
 
     logJournal(
@@ -1391,34 +1335,49 @@ export function DataProvider({ children }) {
       'Achat enregistré',
       `${purchaseData.number} — ${purchaseData.supplier} par ${profile?.name || 'Inconnu'}`
     );
-  };
+  }, [rawProducts, profile, logJournal]);
 
-  const deletePurchase = async (id) => {
+  const deletePurchase = useCallback(async (id) => {
     const { error } = await supabase.from('achats').delete().eq('id', id);
     if (error) throw error;
     setPurchases(prev => prev.filter(p => p.id !== id));
     logJournal('Achat', 'Achat supprimé', `${id} par ${profile?.name || 'Inconnu'}`);
-  };
+  }, [profile, logJournal]);
 
   // ==========================================
-  // PROVIDER
+  // VALEUR DU PROVIDER (MÉMOÏSÉE)
   // ==========================================
+  const value = useMemo(() => ({
+    products, clients, suppliers, sales, purchases, journal,
+    locations, settings, loading, inventories,
+    addProduct, updateProduct, updateProductTva, deleteProduct,
+    addClient, updateClient, deleteClient,
+    addSupplier, updateSupplier, deleteSupplier, updateProductPrices, addProductsBulk,
+    addLocation, updateLocation, deleteLocation,
+    addLot, updateLot, deleteLot,
+    addSale, updateSale, deleteSale,
+    addPurchase, deletePurchase,
+    addInventory, deleteInventory,
+    logJournal,
+    setProducts: setRawProducts,
+    setClients, setSuppliers, setSales, setPurchases, setJournal,
+    setSettings, updateSettings
+  }), [
+    products, clients, suppliers, sales, purchases, journal,
+    locations, settings, loading, inventories,
+    addProduct, updateProduct, updateProductTva, deleteProduct,
+    addClient, updateClient, deleteClient,
+    addSupplier, updateSupplier, deleteSupplier, updateProductPrices, addProductsBulk,
+    addLocation, updateLocation, deleteLocation,
+    addLot, updateLot, deleteLot,
+    addSale, updateSale, deleteSale,
+    addPurchase, deletePurchase,
+    addInventory, deleteInventory,
+    logJournal, updateSettings
+  ]);
+
   return (
-    <DataContext.Provider value={{
-      products, clients, suppliers, sales, purchases, journal,
-      locations, settings, loading, inventories,
-      addProduct, updateProduct, updateProductTva, deleteProduct,
-      addClient, updateClient, deleteClient,
-      addSupplier, updateSupplier, deleteSupplier, updateProductPrices, addProductsBulk,
-      addLocation, updateLocation, deleteLocation,
-      addLot, updateLot, deleteLot,
-      addSale, updateSale, deleteSale,
-      addPurchase, deletePurchase,
-      addInventory, deleteInventory,
-      logJournal,
-      setProducts, setClients, setSuppliers, setSales, setPurchases, setJournal,
-      setSettings, updateSettings
-    }}>
+    <DataContext.Provider value={value}>
       {children}
     </DataContext.Provider>
   );
