@@ -47,24 +47,17 @@ const CREDIT_PRESETS = [15, 30, 45, 60];
 const newLine = () => ({ productId: '', lot: '', quantity: 1, tier: 'retail', price: 0 });
 
 // ==================== WRAPPER MÉMOÏSÉ ====================
-// Re-render SEULEMENT si ses propres props changent (pas si le parent change)
+// ✅ Passe TOUS les produits (availableProducts = products)
 function SaleLineMemo({
-  line, index, products, allLines, clientType, info, tierLabel,
+  line, index, products, clientType, info, tierLabel,
   onUpdate, onRemove, canRemove, isCaisseMode, saleStockDeduit
 }) {
-  const availableProducts = useMemo(() => {
-    const usedIds = new Set(
-      allLines.filter((_, idx) => idx !== index).map(l => l.productId).filter(Boolean)
-    );
-    return products.filter(p => !usedIds.has(p.id));
-  }, [products, allLines, index]);
-
   return (
     <SaleLine
       line={line}
       index={index}
       products={products}
-      availableProducts={availableProducts}
+      availableProducts={products}
       clientType={clientType}
       info={info}
       tierLabel={tierLabel}
@@ -217,7 +210,7 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
     });
   }, [clientType, products]);
 
-  // ===== ACTIONS LIGNES (STABLES via useCallback) =====
+  // ===== ACTIONS LIGNES =====
   const addLine = useCallback(() => {
     setForm(prev => ({ ...prev, lines: [...prev.lines, newLine()] }));
   }, []);
@@ -267,7 +260,7 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
     });
   }, [products, clientType]);
 
-  // ===== INFOS LIGNES (MÉMOÏSÉES) =====
+  // ===== INFOS LIGNES =====
   const lineInfos = useMemo(() => {
     return form.lines.map(line => {
       const product = products.find(p => p.id === line.productId);
@@ -434,12 +427,6 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
       return null;
     }
     if (!selectedClient) { showToast('Attention', 'Sélectionnez un client dans la liste', 'error'); return null; }
-
-    const ids = form.lines.map(l => l.productId).filter(Boolean);
-    if (new Set(ids).size !== ids.length) {
-      showToast('Attention', 'Le même produit est présent sur plusieurs lignes', 'error');
-      return null;
-    }
 
     for (let idx = 0; idx < form.lines.length; idx++) {
       const line = form.lines[idx];
@@ -847,7 +834,7 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
         </div>
 
         {/* ============================================================ */}
-        {/* PRODUITS avec bouton + en haut                                */}
+        {/* SECTION PRODUITS - TOUS les produits visibles                */}
         {/* ============================================================ */}
         <div>
           <div className="flex justify-between items-center mb-3">
@@ -878,7 +865,6 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
                 line={line}
                 index={i}
                 products={products}
-                allLines={form.lines}
                 clientType={clientType}
                 info={lineInfos[i]}
                 tierLabel={tierLabel}

@@ -1,69 +1,60 @@
-import { memo, useMemo, useState, useEffect, useRef, useCallback } from 'react';
+import { memo, useState, useEffect, useRef, useCallback, useMemo } from 'react';
 
-const MAX_SUGGESTIONS = 15;
-const SEARCH_LIMIT = 800;   // scan max de produits par frappe
-const DEBOUNCE_MS = 150;    // délai avant de filtrer
+const MAX_SUGGESTIONS = 50;
 
-const expiryKey = (e) => (e ? new Date(e).getTime() : 8.64e15);
-const daysLeftOf = (expiry) => {
-  if (!expiry) return null;
-  return Math.ceil((new Date(expiry) - new Date()) / (1000 * 60 * 60 * 24));
-};
+const normalize = (str) =>
+  String(str || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[-_/\\*.,;:()[\]{}'"!?+=&|<>@#$%^~`]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
 
 function ProductSearch({
-  value,                       // produit sélectionné (objet) ou null
-  availableProducts,           // liste filtrée passée par le parent (mémoïsée)
-  products,                    // catalogue complet (pour labels uniques)
-  onSelect,                    // callback appelé UNIQUEMENT à la sélection
+  value,
+  availableProducts,
+  products,
+  onSelect,
   placeholder = 'Rechercher un produit...'
 }) {
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState(false);
-  const [highlighted, setHighlighted] = useState(0);
-  const debounceRef = useRef(null);
-  const inputRef = useRef(null);
 
-  // Sync : si le parent change le produit, met à jour le texte affiché
+  // Sync quand le parent change le produit
   useEffect(() => {
     if (value) {
-      const sameName = products.filter(x => (x.name || '').toLowerCase() === (value.name || '').toLowerCase()).length;
-      setQuery(sameName > 1 ? `${value.name} (${value.id})` : value.name);
+      setQuery(value.name);
     } else {
       setQuery('');
     }
-  }, [value?.id, products]);
+  }, [value?.id]);
 
-  // ⚡ Filtrer APRÈS debounce — pas pendant la frappe
-  const [filtered, setFiltered] = useState([]);
-  useEffect(() => {
-    if (!query || query.length < 1 || value) {
-      setFiltered([]);
-      return;
-    }
-
-    if (debounceRef.current) clearTimeout(debounceRef.current);
-    debounceRef.current = setTimeout(() => {
-      const q = query.toLowerCase().trim();
-      if (!q) { setFiltered([]); return; }
-
-      const pool = availableProducts.length > SEARCH_LIMIT
-        ? availableProducts.slice(0, SEARCH_LIMIT)
-        : availableProducts;
-
-      const results = [];
-      for (let i = 0; i < pool.length && results.length < MAX_SUGGESTIONS; i++) {
-        const p = pool[i];
-        if ((p.name || '').toLowerCase().includes(q) || (p.id || '').toLowerCase().includes(q)) {
-          results.push(p);
-        }
+  // ⚡ Recherche SYNCHRONE (pas de debounce, pas de useEffect)
+  // Calculée à chaque rendu via useMemo
+  const filtered = useMemo(() => {
+    if (!query || query.length < 1 || value) return [];
+    
+    const q = normalize(query);
+    if (!q) return [];
+    
+    const tokens = q.split(' ').filter(Boolean);
+    const results = [];
+    
+    for (const p of availableProducts) {
+      if (results.length >= MAX_SUGGESTIONS) break;
+      
+      const nameNorm = normalize(p.name);
+      const idNorm = normalize(p.id);
+      const combined = `${nameNorm} ${idNorm}`;
+      
+      // Tous les mots doivent être présents
+      if (tokens.every(t => combined.includes(t))) {
+        results.push(p);
       }
-      setFiltered(results);
-      setHighlighted(0);
-    }, DEBOUNCE_MS);
-
-    return () => {
-      if (debounceRef.current) clearTimeout(debounceRef.current);
-    };
+    }
+    
+    return results;
   }, [query, availableProducts, value]);
 
   const handleSelect = useCallback((p) => {
@@ -72,31 +63,13 @@ function ProductSearch({
     onSelect(p);
   }, [onSelect]);
 
-  const handleKeyDown = (e) => {
-    if (!open || filtered.length === 0) return;
-    if (e.key === 'ArrowDown') {
-      e.preventDefault();
-      setHighlighted(h => Math.min(h + 1, filtered.length - 1));
-    } else if (e.key === 'ArrowUp') {
-      e.preventDefault();
-      setHighlighted(h => Math.max(h - 1, 0));
-    } else if (e.key === 'Enter') {
-      e.preventDefault();
-      if (filtered[highlighted]) handleSelect(filtered[highlighted]);
-    } else if (e.key === 'Escape') {
-      setOpen(false);
-    }
-  };
-
   return (
     <div className="relative">
       <input
-        ref={inputRef}
         value={query}
         onChange={(e) => { setQuery(e.target.value); setOpen(true); }}
         onFocus={() => setOpen(true)}
-        onBlur={() => setTimeout(() => setOpen(false), 150)}
-        onKeyDown={handleKeyDown}
+        onBlur={() => setTimeout(() => setOpen(false), 200)}
         placeholder={placeholder}
         autoComplete="off"
         className={`w-full h-10 px-3 border rounded-lg text-xs ${
@@ -104,40 +77,36 @@ function ProductSearch({
         }`}
       />
 
+      {/* Suggestions — affichées dès qu'on tape */}
       {open && query && !value && filtered.length > 0 && (
-        <div className="absolute z-50 left-0 right-0 mt-1 bg-white border border-gray-200 rounded-lg shadow-xl max-h-64 overflow-y-auto">
-          {filtered.map((p, idx) => {
-            const fefo = (p.lots || []).filter(l => l.stock > 0)
-              .sort((a, b) => expiryKey(a.expiry) - expiryKey(b.expiry))[0];
-            const d = fefo ? daysLeftOf(fefo.expiry) : null;
-            const sameName = products.filter(x => (x.name || '').toLowerCase() === (p.name || '').toLowerCase()).length;
-            const label = sameName > 1 ? `${p.name} (${p.id})` : p.name;
-            return (
-              <button
-                key={p.id}
-                type="button"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => handleSelect(p)}
-                onMouseEnter={() => setHighlighted(idx)}
-                className={`w-full text-left px-3 py-2 border-b border-gray-100 last:border-b-0 ${
-                  idx === highlighted ? 'bg-emerald-50' : 'hover:bg-emerald-50'
-                }`}
-              >
-                <div className="text-xs font-semibold text-gray-800">{label}</div>
-                <div className="text-[10px] text-gray-500 flex gap-2 flex-wrap">
-                  <span>{p.id}</span>
-                  <span>· Stock {p.stock || 0}</span>
-                  {fefo && <span>· FEFO {fefo.id}{d !== null && ` (${d < 0 ? 'expiré' : d + 'j'})`}</span>}
-                </div>
-              </button>
-            );
-          })}
+        <div className="absolute z-50 left-0 right-0 mt-1 bg-white border border-gray-200 rounded-lg shadow-xl max-h-72 overflow-y-auto">
+          <div className="sticky top-0 bg-gray-50 px-3 py-1.5 text-[10px] font-bold text-gray-500 border-b border-gray-100">
+            {filtered.length} résultat(s)
+          </div>
+          {filtered.map((p) => (
+            <button
+              key={p.id}
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => handleSelect(p)}
+              className="w-full text-left px-3 py-2 hover:bg-emerald-50 border-b border-gray-100 last:border-b-0"
+            >
+              <div className="text-xs font-semibold text-gray-800">{p.name}</div>
+              <div className="text-[10px] text-gray-500 flex gap-2 flex-wrap">
+                <span>{p.id}</span>
+                <span>· Stock {p.stock || 0}</span>
+                {p.lots && p.lots.length > 0 && (
+                  <span>· {p.lots.length} lot(s)</span>
+                )}
+              </div>
+            </button>
+          ))}
         </div>
       )}
 
-      {open && query && !value && filtered.length === 0 && query.length >= 2 && (
+      {open && query && !value && filtered.length === 0 && query.length >= 1 && (
         <div className="absolute z-40 left-0 right-0 mt-1 bg-white border border-gray-200 rounded-lg shadow-lg px-3 py-2 text-[10px] text-red-600">
-          Aucun produit trouvé
+          Aucun produit trouvé pour « {query} »
         </div>
       )}
     </div>
