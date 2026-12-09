@@ -10,7 +10,7 @@ import { getLotPromo, applyPromo } from '../../utils/promotions';
 import { todayStr, addDaysStr, isOverdue, CREDIT_DAYS } from '../../utils/salesStats';
 import { getPriceForTier, defaultTierForClient, PRICE_TIERS } from '../../utils/pricing';
 import { getInternetDate } from '../../utils/dateInternet';
-import { FileText, Receipt, Lock, AlertCircle, Clock, Star, Plus, X, Wifi } from 'lucide-react';
+import { FileText, Receipt, Lock, AlertCircle, Clock, Star, Plus, X, Wifi, Loader2 } from 'lucide-react';
 
 // ==================== HELPERS ====================
 const getPriceForClient = (product, clientType, lotId, tierId) => {
@@ -82,6 +82,9 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
 
   const [docType, setDocType] = useState('Facture');
   const [received, setReceived] = useState('');
+  // ⚡ Un seul état pour gérer le chargement de TOUS les boutons
+  const [savingAction, setSavingAction] = useState(null); // null | 'proforma' | 'save'
+  
   useEffect(() => { setReceived(''); }, [sale, isOpen]);
 
   const [showNewClient, setShowNewClient] = useState(false);
@@ -354,12 +357,10 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
     return addDaysStr(base || form.date, d);
   };
 
-  // ⚡ CORRECTION ICI : Récupère TOUJOURS le délai du client
   useEffect(() => {
     if (!selectedClient) return;
     if (isEdit && sale) return;
     
-    // On prend le délai du client (30, 15...), ou 15 par défaut
     const days = Number(selectedClient.creditDays) || CREDIT_DAYS;
     
     setForm(prev => ({
@@ -510,84 +511,96 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
   };
 
   const handleProforma = async () => {
+    if (savingAction) return;
     if (hasLotOverflow) { showToast('Stock insuffisant', 'Corrigez les quantités avant d\'enregistrer.', 'error'); return; }
     const saleData = buildSaleData(true);
     if (!saleData) return;
+    
+    setSavingAction('proforma');
     try {
       await persistSale(saleData, `Proforma ${saleData.number} créée`);
       if (onSuccess) onSuccess(saleData, 'Proforma');
       onClose();
     } catch (err) {
       showToast('Erreur', err.message, 'error');
+    } finally {
+      setSavingAction(null);
     }
   };
 
   const handleSave = async () => {
+    if (savingAction) return;
     if (hasLotOverflow) { showToast('Stock insuffisant', 'Corrigez les quantités.', 'error'); return; }
     if (!isCaisseMode && !selectedClient) { showToast('Attention', 'Sélectionnez un client dans la liste', 'error'); return; }
 
-    if (isCaisseMode) {
-      if (!sale) { showToast('Erreur', 'Action non autorisée', 'error'); return; }
-      if (!(sale.products || []).some(p => Number(p.quantity) > 0)) {
-        showToast('Attention', 'Cette vente ne contient aucun produit : impossible de l\'encaisser.', 'error');
-        return;
-      }
-      if (!validateCredit(totalTTC)) return;
-
-      const canEditPrices = !sale.stockDeduit;
-      if (canEditPrices) {
-        const bad = form.lines.find(l => l.productId && !(Number(l.price) > 0));
-        if (bad) {
-          showToast('Attention', `Le prix de « ${products.find(p => p.id === bad.productId)?.name || 'un produit'} » doit être supérieur à 0.`, 'error');
-          return;
-        }
-      }
-
-      const saleData = {
-        number: sale.number,
-        date: sale.date,
-        client: sale.client,
-        clientType: sale.clientType,
-        clientId: sale.clientId,
-        products: sale.products.map(p => {
-          const l = canEditPrices ? form.lines.find(x => x.productId === p.productId) : null;
-          return {
-            productId: p.productId, name: p.name, lot: p.lot,
-            quantity: p.quantity,
-            price: l ? (Number(l.price) || p.price) : p.price,
-            tva: p.tva,
-            tier: l?.tier || p.tier || 'retail'
-          };
-        }),
-        payment: form.payment,
-        status: computeStatus(form.paid, totalTTC),
-        paid: form.paid,
-        amountReceived: form.payment === 'Espèces' ? receivedNum : 0,
-        changeGiven: form.payment === 'Espèces' ? changeDue : 0,
-        remiseRate,
-        creditDays: isCredit ? form.creditDays : null,
-        echeance: form.echeance || null
-      };
-      try {
-        await updateSale(sale.id, saleData);
-        showToast('Succès', saleData.status === 'Partielle' && form.paid === 0 ? 'Vente à crédit enregistrée' : 'Paiement enregistré');
-        if (onSuccess) onSuccess(saleData, docType);
-        onClose();
-      } catch (err) {
-        showToast('Erreur', err.message, 'error');
-      }
-      return;
-    }
-
-    const saleData = buildSaleData(false);
-    if (!saleData) return;
+    setSavingAction('save');
 
     try {
+      if (isCaisseMode) {
+        if (!sale) { showToast('Erreur', 'Action non autorisée', 'error'); return; }
+        if (!(sale.products || []).some(p => Number(p.quantity) > 0)) {
+          showToast('Attention', 'Cette vente ne contient aucun produit : impossible de l\'encaisser.', 'error');
+          return;
+        }
+        if (!validateCredit(totalTTC)) return;
+
+        const canEditPrices = !sale.stockDeduit;
+        if (canEditPrices) {
+          const bad = form.lines.find(l => l.productId && !(Number(l.price) > 0));
+          if (bad) {
+            showToast('Attention', `Le prix de « ${products.find(p => p.id === bad.productId)?.name || 'un produit'} » doit être supérieur à 0.`, 'error');
+            return;
+          }
+        }
+
+        let finalPaid = Number(form.paid) || 0;
+        if (finalPaid === 0 && totalTTC > 0) {
+          finalPaid = totalTTC; 
+        }
+
+        const saleData = {
+          number: sale.number,
+          date: sale.date,
+          client: sale.client,
+          clientType: sale.clientType,
+          clientId: sale.clientId,
+          products: sale.products.map(p => {
+            const l = canEditPrices ? form.lines.find(x => x.productId === p.productId) : null;
+            return {
+              productId: p.productId, name: p.name, lot: p.lot,
+              quantity: p.quantity,
+              price: l ? (Number(l.price) || p.price) : p.price,
+              tva: p.tva,
+              tier: l?.tier || p.tier || 'retail'
+            };
+          }),
+          payment: form.payment,
+          status: computeStatus(finalPaid, totalTTC),
+          paid: finalPaid,
+          amountReceived: form.payment === 'Espèces' ? (receivedNum || finalPaid) : 0,
+          changeGiven: form.payment === 'Espèces' ? changeDue : 0,
+          remiseRate,
+          creditDays: isCredit ? form.creditDays : null,
+          echeance: form.echeance || null
+        };
+        
+        await updateSale(sale.id, saleData);
+        showToast('Succès', saleData.status === 'Partielle' && finalPaid === 0 ? 'Vente à crédit enregistrée' : 'Paiement enregistré');
+        if (onSuccess) onSuccess(saleData, docType);
+        onClose();
+        return;
+      }
+
+      const saleData = buildSaleData(false);
+      if (!saleData) return;
+
       await persistSale(saleData, saleData.status === 'En attente' ? `Proforma ${saleData.number} créée` : `Vente ${saleData.number} enregistrée`);
       if (onSuccess) onSuccess(saleData, docType);
       onClose();
     } catch (err) {
       showToast('Erreur', err.message, 'error');
+    } finally {
+      setSavingAction(null);
     }
   };
 
@@ -604,38 +617,69 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
       label="VENTE" maxWidth="max-w-7xl"
       footer={
         <>
-          <button onClick={onClose} className="px-4 py-2 border border-gray-200 rounded-lg text-xs">Annuler</button>
+          <button onClick={onClose} disabled={!!savingAction} className="px-4 py-2 border border-gray-200 rounded-lg text-xs disabled:opacity-50 disabled:cursor-not-allowed">Annuler</button>
 
           {canPrintProforma && (
             <button
               onClick={handleProforma}
-              disabled={hasLotOverflow || hasNoProduct}
+              disabled={hasLotOverflow || hasNoProduct || !!savingAction}
               className={`px-4 py-2 rounded-lg text-xs font-semibold flex items-center gap-1.5 ${
-                hasLotOverflow || hasNoProduct
+                hasLotOverflow || hasNoProduct || savingAction
                   ? 'bg-gray-100 text-gray-400 border border-gray-200 cursor-not-allowed'
                   : 'bg-orange-50 text-orange-700 border border-orange-200 hover:bg-orange-100'
               }`}
             >
-              <FileText className="w-3.5 h-3.5" /> Facture proforma
+              {savingAction === 'proforma' ? (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  Création...
+                </>
+              ) : (
+                <>
+                  <FileText className="w-3.5 h-3.5" /> Facture proforma
+                </>
+              )}
             </button>
           )}
 
           <button
             onClick={handleSave}
-            disabled={hasLotOverflow || hasNoProduct}
+            disabled={hasLotOverflow || hasNoProduct || !!savingAction}
             title={hasNoProduct ? 'Ajoutez au moins un produit' : undefined}
-            className={`px-4 py-2 rounded-lg text-xs font-semibold shadow-sm ${
-              hasLotOverflow || hasNoProduct
+            className={`px-4 py-2 rounded-lg text-xs font-semibold shadow-sm flex items-center gap-2 ${
+              hasLotOverflow || hasNoProduct || savingAction
                 ? 'bg-gray-300 text-white cursor-not-allowed'
                 : 'bg-emerald-600 text-white hover:bg-emerald-700'
             }`}
           >
-            {isCaisseMode ? 'Valider le paiement' : (isMagasinier ? 'Envoyer à la caisse' : 'Enregistrer la vente')}
+            {savingAction === 'save' ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin" /> 
+                Traitement...
+              </>
+            ) : isCaisseMode ? (
+              'Valider le paiement'
+            ) : isMagasinier ? (
+              'Envoyer à la caisse'
+            ) : (
+              'Enregistrer la vente'
+            )}
           </button>
         </>
       }
     >
       <div className="space-y-6">
+        {/* ⚡ OVERLAY DE CHARGEMENT */}
+        {savingAction && (
+          <div className="fixed inset-0 bg-white/50 backdrop-blur-sm z-50 flex items-center justify-center pointer-events-none">
+            <div className="bg-white p-6 rounded-2xl shadow-2xl flex flex-col items-center gap-4 pointer-events-auto">
+              <Loader2 className="w-10 h-10 text-emerald-600 animate-spin" />
+              <p className="text-sm font-bold text-gray-800">Enregistrement en cours...</p>
+              <p className="text-xs text-gray-500">Veuillez patienter quelques secondes.</p>
+            </div>
+          </div>
+        )}
+
         {isMagasinier && !isEdit && (
           <div className="bg-orange-50 border border-orange-200 text-orange-800 text-xs p-3 rounded-xl flex gap-2">
             <Clock className="w-4 h-4 shrink-0 mt-0.5" />
