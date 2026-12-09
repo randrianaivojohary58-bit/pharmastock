@@ -7,7 +7,19 @@ import { PRODUCT_TYPES } from '../../utils/productTypes';
 import { generateCode } from '../../utils/productCode';
 import { roundToNearestThousand } from '../../utils/pricing';
 
-const CONDS = ['Chassie (carton)', 'Boîte', 'Flacon', 'Tube', 'Sachet', 'Ampoule', 'Pot', 'Blister', 'Étui'];
+// ⚡ "Pièce" ajouté en tête de liste
+const CONDS = [
+  'Pièce',
+  'Chassie (carton)',
+  'Boîte',
+  'Flacon',
+  'Tube',
+  'Sachet',
+  'Ampoule',
+  'Pot',
+  'Blister',
+  'Étui'
+];
 
 // Taux de majoration en cascade depuis le prix revendeur
 const RATE_5 = 0.10;   // mahasoa vaovao = revendeur × 1.10
@@ -73,7 +85,6 @@ export default function ProductModal({ isOpen, onClose, product }) {
     }));
   };
 
-  // Changement du prix revendeur : recalcule mahasoa vaovao (+10 %) et salfa vohema (+21 %)
   const handleRevendeurChange = (value) => {
     const rev = Number(value) || 0;
     setForm(f => ({

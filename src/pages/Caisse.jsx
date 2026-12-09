@@ -40,17 +40,14 @@ export default function Caisse() {
   const [tab, setTab] = useState('pending');
   const [search, setSearch] = useState('');
   const [periodFilter, setPeriodFilter] = useState('all');
-  // ⚡ Filtres de dates personnalisés
   const [customStart, setCustomStart] = useState('');
   const [customEnd, setCustomEnd] = useState('');
 
-  // ⚡ Récupère les jours de crédit d'un client
   const getClientCreditDays = (clientName) => {
     const client = clients.find(c => c.name === clientName);
     return Number(client?.creditDays) || CREDIT_DAYS;
   };
 
-  // Vérifie si une date correspond à la période choisie
   const isDateInPeriod = (dateString) => {
     if (periodFilter === 'all') return true;
 
@@ -72,7 +69,6 @@ export default function Caisse() {
       return d.getMonth() === n.getMonth() && d.getFullYear() === n.getFullYear();
     }
 
-    // ⚡ Plage personnalisée
     if (periodFilter === 'custom') {
       if (!customStart && !customEnd) return true;
       const start = customStart ? new Date(customStart + 'T00:00:00') : null;
@@ -92,11 +88,9 @@ export default function Caisse() {
     (sale.client || '').toLowerCase().includes(q) ||
     (sale.userName || '').toLowerCase().includes(q);
 
-  // --- Infos client fidèle / retards ---
   const isFideleSale = (sale) => !!clients.find(c => c.name === sale.client)?.fidele;
   const clientOverdueCount = (sale) => sales.filter(s => s.client === sale.client && isOverdue(s)).length;
 
-  // --- Listes ---
   const pendingAll = sales.filter(s => s.status === 'En attente' && isDateInPeriod(s.date));
   const pendingSales = pendingAll
     .filter(matches)
@@ -192,7 +186,6 @@ export default function Caisse() {
         </SearchBox>
       </div>
 
-      {/* ⚡ Calendrier de dates personnalisé */}
       {periodFilter === 'custom' && (
         <div className="mb-4 p-3 rounded-xl border-2 border-emerald-200 bg-emerald-50/40 flex flex-wrap items-center gap-3">
           <div className="flex items-center gap-2">
@@ -253,7 +246,6 @@ export default function Caisse() {
                       const fidele = isFideleSale(sale);
                       const late = clientOverdueCount(sale);
                       const canCredit = fidele && late === 0;
-                      // ⚡ Récupère le délai de crédit réel du client
                       const clientCreditDays = getClientCreditDays(sale.client);
                       return (
                         <tr key={sale.id} className="border-t border-emerald-100 odd:bg-white even:bg-emerald-50/40 hover:bg-emerald-100/60 transition-colors">
@@ -279,7 +271,6 @@ export default function Caisse() {
                                   title={canCredit ? `Livrer maintenant, paiement sous ${clientCreditDays} jours` : 'Ce client a des factures en retard'}
                                   className="px-3 py-1.5 border border-emerald-300 text-emerald-700 rounded-lg text-xs font-semibold hover:bg-emerald-50 disabled:opacity-40 disabled:cursor-not-allowed"
                                 >
-                                  {/* ⚡ Affiche le délai du client */}
                                   Crédit {clientCreditDays} j
                                 </button>
                               )}
@@ -335,13 +326,23 @@ export default function Caisse() {
                               <span className="text-gray-400">—</span>
                             )}
                           </td>
-                          <td className="px-4 py-3 text-center">
-                            <button
-                              onClick={() => handleOpenCaisse(sale)}
-                              className="px-3 py-1.5 bg-emerald-600 text-white rounded-lg text-xs font-semibold hover:bg-emerald-700"
-                            >
-                              Encaisser
-                            </button>
+                          <td className="px-4 py-3">
+                            <div className="flex justify-center gap-1">
+                              {/* ⚡ NOUVEAU : bouton Facture */}
+                              <button
+                                onClick={() => { setLastSale(sale); setInvoiceOpen(true); }}
+                                className="w-8 h-8 bg-blue-50 text-blue-600 rounded-lg hover:bg-blue-100 flex items-center justify-center"
+                                title="Voir la facture"
+                              >
+                                <FileText className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                onClick={() => handleOpenCaisse(sale)}
+                                className="px-3 py-1.5 bg-emerald-600 text-white rounded-lg text-xs font-semibold hover:bg-emerald-700"
+                              >
+                                Encaisser
+                              </button>
+                            </div>
                           </td>
                         </tr>
                       );
@@ -403,7 +404,6 @@ export default function Caisse() {
         <p className="mt-2 text-[11px] text-gray-400">Le filtre de période ne s'applique pas aux crédits : une dette reste toujours visible.</p>
       )}
 
-      {/* MODALES */}
       <SaleModal
         isOpen={modalOpen}
         onClose={() => setModalOpen(false)}

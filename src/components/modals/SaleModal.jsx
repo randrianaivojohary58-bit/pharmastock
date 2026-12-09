@@ -9,7 +9,8 @@ import { formatDate } from '../../utils/dates';
 import { getLotPromo, applyPromo } from '../../utils/promotions';
 import { todayStr, addDaysStr, isOverdue, CREDIT_DAYS } from '../../utils/salesStats';
 import { getPriceForTier, defaultTierForClient, PRICE_TIERS } from '../../utils/pricing';
-import { FileText, Receipt, Lock, AlertCircle, Clock, Star, Plus, X } from 'lucide-react';
+import { getInternetDate } from '../../utils/dateInternet'; // ⚡ IMPORT DE LA FONCTION
+import { FileText, Receipt, Lock, AlertCircle, Clock, Star, Plus, X, Wifi } from 'lucide-react';
 
 // ==================== HELPERS ====================
 const getPriceForClient = (product, clientType, lotId, tierId) => {
@@ -47,7 +48,6 @@ const CREDIT_PRESETS = [15, 30, 45, 60];
 const newLine = () => ({ productId: '', lot: '', quantity: 1, tier: 'retail', price: 0 });
 
 // ==================== WRAPPER MÉMOÏSÉ ====================
-// ✅ Passe TOUS les produits (availableProducts = products)
 function SaleLineMemo({
   line, index, products, clientType, info, tierLabel,
   onUpdate, onRemove, canRemove, isCaisseMode, saleStockDeduit
@@ -91,8 +91,12 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
   });
   const [creatingClient, setCreatingClient] = useState(false);
 
+  // ⚡ AJOUT : État pour savoir si on utilise la date Internet ou locale
+  const [isInternetDate, setIsInternetDate] = useState(false);
+  const [loadingDate, setLoadingDate] = useState(false);
+
   const [form, setForm] = useState({
-    client: '', date: todayStr(),
+    client: '', date: todayStr(), // Valeur par défaut locale
     payment: 'Espèces', paid: 0, remise: 0,
     creditDays: CREDIT_DAYS,
     echeance: '',
@@ -128,6 +132,7 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
   // ===== INITIALISATION =====
   useEffect(() => {
     if (sale) {
+      // ... (logique existante pour éditer une vente, pas de changement)
       let savedCreditDays = sale.creditDays;
       if (savedCreditDays == null && sale.echeance && sale.date) {
         const diff = Math.round((new Date(sale.echeance) - new Date(sale.date)) / (1000 * 60 * 60 * 24));
@@ -170,16 +175,24 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
           };
         })
       });
+      setIsInternetDate(false);
     } else {
-      setForm({
-        client: '',
-        date: todayStr(),
-        payment: isMagasinier ? 'En attente' : 'Espèces',
-        paid: 0,
-        remise: 0,
-        creditDays: CREDIT_DAYS,
-        echeance: '',
-        lines: [newLine()]
+      // ⚡ NOUVELLE VENTE : Récupération de la date par Internet
+      setLoadingDate(true);
+      getInternetDate().then(date => {
+        setForm(prev => ({
+          ...prev,
+          client: '',
+          date: date, // Date internet
+          payment: isMagasinier ? 'En attente' : 'Espèces',
+          paid: 0,
+          remise: 0,
+          creditDays: CREDIT_DAYS,
+          echeance: '',
+          lines: [newLine()]
+        }));
+        setIsInternetDate(true);
+        setLoadingDate(false);
       });
     }
     setShowNewClient(false);
@@ -385,15 +398,6 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
     }));
   };
 
-  const handleDateChange = (value) => {
-    setForm(prev => {
-      const nextEcheance = prev.payment === 'Crédit'
-        ? recomputeEcheance(prev.creditDays || CREDIT_DAYS, value)
-        : prev.echeance;
-      return { ...prev, date: value, echeance: nextEcheance };
-    });
-  };
-
   const handleCreateClient = async () => {
     const name = newClient.name.trim();
     if (!name) { showToast('Attention', 'Le nom du client est requis', 'error'); return; }
@@ -479,7 +483,7 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
 
     return {
       number: sale ? sale.number : `VTE-${new Date().getFullYear()}-${String(Math.floor(Math.random() * 10000)).padStart(5, '0')}`,
-      date: form.date,
+      date: isEdit ? form.date : form.date, // Utilise la date du state (qui sera celle d'Internet)
       client: selectedClientName,
       clientType: clientObj.type,
       clientId: clientObj.id,
@@ -663,13 +667,34 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
 
           <div>
             <label className="block text-xs font-medium mb-2">Date vente *</label>
-            <input
-              type="date"
-              value={form.date}
-              onChange={(e) => handleDateChange(e.target.value)}
-              disabled={isCaisseMode}
-              className="w-full h-10 px-3 border border-gray-200 rounded-lg text-xs disabled:bg-gray-50 disabled:text-gray-500"
-            />
+            <div className="relative">
+              <input
+                type="date"
+                value={form.date}
+                onChange={(e) => setForm({...form, date: e.target.value})}
+                disabled={true} // Date verrouillée
+                className="w-full h-10 px-3 border border-gray-200 rounded-lg text-xs bg-gray-50 text-gray-500 cursor-not-allowed pr-10"
+              />
+              {loadingDate && (
+                <span className="absolute right-3 top-3 text-gray-400">
+                  <Clock className="w-4 h-4 animate-spin" />
+                </span>
+              )}
+              {!loadingDate && isInternetDate && (
+                <span className="absolute right-3 top-3 text-emerald-500" title="Date synchronisée via Internet">
+                  <Wifi className="w-4 h-4" />
+                </span>
+              )}
+            </div>
+            <p className="text-[10px] text-emerald-600 mt-1 flex items-center gap-1">
+              {loadingDate ? (
+                <>Synchronisation de la date...</>
+              ) : isInternetDate ? (
+                <>⚡ Date synchronisée via Internet</>
+              ) : (
+                <>⚡ Date locale de l'appareil</>
+              )}
+            </p>
           </div>
 
           {isFidele && (
@@ -684,6 +709,7 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
 
           {!isMagasinier && (
             <>
+              {/* ... (reste du formulaire inchangé) ... */}
               <div className="col-span-2 bg-emerald-50 p-3 rounded-xl border border-emerald-100 flex items-center justify-between">
                 <span className="text-xs font-bold text-emerald-800">Document à imprimer :</span>
                 <div className="flex gap-2">
@@ -833,9 +859,8 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
           )}
         </div>
 
-        {/* ============================================================ */}
-        {/* SECTION PRODUITS - TOUS les produits visibles                */}
-        {/* ============================================================ */}
+        {/* ... (reste du formulaire : produits, client, totaux) ... */}
+        
         <div>
           <div className="flex justify-between items-center mb-3">
             <h4 className="text-xs font-bold">Produits</h4>
@@ -889,6 +914,8 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
           )}
         </div>
 
+        {/* ... (messages d'erreurs) ... */}
+        
         {hasNoProduct && (
           <div className="bg-red-50 border border-red-200 text-red-700 text-xs p-3 rounded-xl flex gap-2 items-center">
             <AlertCircle className="w-4 h-4 shrink-0" />
