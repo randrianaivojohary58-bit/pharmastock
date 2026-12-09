@@ -40,11 +40,11 @@ export default function Caisse() {
 
   const [tab, setTab] = useState('pending');
   const [search, setSearch] = useState('');
-  const [periodFilter, setPeriodFilter] = useState('all');
+  // ⚡ Filtre par défaut sur "Aujourd'hui"
+  const [periodFilter, setPeriodFilter] = useState('today');
   const [customStart, setCustomStart] = useState('');
   const [customEnd, setCustomEnd] = useState('');
 
-  // ⚡ Récupère le délai de crédit d'un client
   const getClientCreditDays = (clientName) => {
     const client = clients.find(c => c.name === clientName);
     return Number(client?.creditDays) || CREDIT_DAYS;
@@ -118,7 +118,6 @@ export default function Caisse() {
     setModalOpen(true);
   };
 
-  // ⚡ Bouton « Modifier la vente » (édition complète, même si déjà encaissée)
   const editButton = (sale, size = 'w-8 h-8') => (
     <button
       onClick={() => handleOpenCaisse(sale, false, true)}
@@ -260,7 +259,6 @@ export default function Caisse() {
                       const fidele = isFideleSale(sale);
                       const late = clientOverdueCount(sale);
                       const canCredit = fidele && late === 0;
-                      // ⚡ Affiche le vrai délai du client
                       const clientCreditDays = getClientCreditDays(sale.client);
                       return (
                         <tr key={sale.id} className="border-t border-emerald-100 odd:bg-white even:bg-emerald-50/40 hover:bg-emerald-100/60 transition-colors">
