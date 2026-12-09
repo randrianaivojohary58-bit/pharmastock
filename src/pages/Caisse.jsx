@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useState } from 'react';
 import { useData } from '../context/DataContext';
 import PageHeader from '../components/common/PageHeader';
 import SaleModal from '../components/modals/SaleModal';
@@ -43,6 +43,7 @@ export default function Caisse() {
   const [customStart, setCustomStart] = useState('');
   const [customEnd, setCustomEnd] = useState('');
 
+  // ⚡ Récupère le délai de crédit d'un client
   const getClientCreditDays = (clientName) => {
     const client = clients.find(c => c.name === clientName);
     return Number(client?.creditDays) || CREDIT_DAYS;
@@ -246,6 +247,7 @@ export default function Caisse() {
                       const fidele = isFideleSale(sale);
                       const late = clientOverdueCount(sale);
                       const canCredit = fidele && late === 0;
+                      // ⚡ Affiche le vrai délai du client
                       const clientCreditDays = getClientCreditDays(sale.client);
                       return (
                         <tr key={sale.id} className="border-t border-emerald-100 odd:bg-white even:bg-emerald-50/40 hover:bg-emerald-100/60 transition-colors">
@@ -328,7 +330,6 @@ export default function Caisse() {
                           </td>
                           <td className="px-4 py-3">
                             <div className="flex justify-center gap-1">
-                              {/* ⚡ NOUVEAU : bouton Facture */}
                               <button
                                 onClick={() => { setLastSale(sale); setInvoiceOpen(true); }}
                                 className="w-8 h-8 bg-blue-50 text-blue-600 rounded-lg hover:bg-blue-100 flex items-center justify-center"
