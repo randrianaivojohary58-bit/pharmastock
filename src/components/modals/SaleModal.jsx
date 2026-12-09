@@ -71,7 +71,7 @@ function SaleLineMemo({
 }
 
 // ==================== MODAL ====================
-export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCredit = false }) {
+export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCredit = false, fullEdit = false }) {
   const { products, clients, sales, addSale, updateSale, addClient } = useData();
   const { profile } = useAuth();
   const { showToast } = useToast();
@@ -79,6 +79,17 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
 
   const isMagasinier = profile?.roleKey === 'magasinier';
   const isCaissier = profile?.roleKey === 'caissier';
+
+  // ⚡ Quantités déjà sorties du stock par CETTE vente (si déjà encaissée)
+  const originalQty = useMemo(() => {
+    const m = {};
+    if (sale?.stockDeduit) {
+      (sale.products || []).forEach(p => {
+        m[p.productId] = (m[p.productId] || 0) + (Number(p.quantity) || 0);
+      });
+    }
+    return m;
+  }, [sale]);
 
   const [docType, setDocType] = useState('Facture');
   const [received, setReceived] = useState('');
@@ -264,14 +275,15 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
 
       if (field === 'quantity') {
         const product = products.find(p => p.id === newLines[i].productId);
-        const totalStock = (product?.lots || []).reduce((s, l) => s + (l.stock || 0), 0);
+        const totalStock = (product?.lots || []).reduce((s, l) => s + (l.stock || 0), 0)
+          + (originalQty[newLines[i].productId] || 0);
         const n = Number(value);
         if (!Number.isNaN(n)) newLines[i].quantity = Math.min(Math.max(n, 0), totalStock);
       }
 
       return { ...prev, lines: newLines };
     });
-  }, [products, clientType]);
+  }, [products, clientType, originalQty]);
 
   // ===== INFOS LIGNES =====
   const lineInfos = useMemo(() => {
@@ -284,11 +296,11 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
       };
       const price = line.price || 0;
       const total = line.quantity * price;
-      const stock = product.stock || 0;
+      const stock = (product.stock || 0) + (originalQty[product.id] || 0);
       const selectedLot = product.lots?.find(l => l.id === line.lot);
       const lotStock = selectedLot?.stock || 0;
       const availableLots = product.lots?.filter(l => l.stock > 0) || [];
-      const hasLots = availableLots.length > 0;
+      const hasLots = availableLots.length > 0 || (originalQty[product.id] || 0) > 0;
       const { plan: fefoPlan, missing: fefoMissing, available: lotsTotal } =
         computeFefoPlan(product, line.lot, line.quantity);
       return {
@@ -299,7 +311,7 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
         fefoPlan, fefoMissing, lotsTotal, lotCount: fefoPlan.length
       };
     });
-  }, [form.lines, products]);
+  }, [form.lines, products, originalQty]);
 
   // ===== TOTAUX =====
   const subtotalHT = lineInfos.reduce((s, i) => s + i.total, 0);
@@ -323,7 +335,8 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
     setForm(prev => (Math.abs((Number(prev.paid) || 0) - target) < 0.01 ? prev : { ...prev, paid: target }));
   }, [receivedNum, totalTTC, form.payment, alreadyPaid]);
 
-  const isCaisseMode = isEdit && isCaissier;
+  // ⚡ fullEdit = bouton « Modifier la vente » : édition complète, pas le mode encaissement
+  const isCaisseMode = isEdit && isCaissier && !fullEdit;
   const canPrintProforma = !isCaisseMode && (!isEdit || sale?.status === 'En attente');
 
   const validLinesCount = form.lines.filter(l => l.productId && Number(l.quantity) > 0).length;
@@ -496,7 +509,9 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
       amountReceived: forcePending || form.payment !== 'Espèces' ? 0 : receivedNum,
       changeGiven: forcePending || form.payment !== 'Espèces' ? 0 : changeDue,
       creditDays: isCredit && !forcePending ? form.creditDays : null,
-      echeance: forcePending ? null : (form.echeance || null)
+      echeance: forcePending ? null : (form.echeance || null),
+      // ⚡ vente déjà encaissée : le contexte doit restituer l'ancien stock puis déduire le nouveau
+      rewriteLines: !!sale?.stockDeduit
     };
   };
 
@@ -554,8 +569,9 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
         }
 
         let finalPaid = Number(form.paid) || 0;
-        if (finalPaid === 0 && totalTTC > 0) {
-          finalPaid = totalTTC; 
+        // ⚡ Si paiement à crédit : on NE met PAS le total payé automatiquement (sinon la vente passe en « Payée »)
+        if (!isCredit && finalPaid === 0 && totalTTC > 0) {
+          finalPaid = totalTTC;
         }
 
         const saleData = {
@@ -585,7 +601,7 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
         };
         
         await updateSale(sale.id, saleData);
-        showToast('Succès', saleData.status === 'Partielle' && finalPaid === 0 ? 'Vente à crédit enregistrée' : 'Paiement enregistré');
+        showToast('Succès', saleData.status === 'Partielle' && isCredit ? 'Vente à crédit enregistrée' : 'Paiement enregistré');
         if (onSuccess) onSuccess(saleData, docType);
         onClose();
         return;

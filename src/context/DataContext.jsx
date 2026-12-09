@@ -1161,8 +1161,16 @@ export function DataProvider({ children }) {
       const nextDeductedFlag = willBePaid ? true : (willBePending ? false : alreadyDeducted);
 
       let lignesForStock = currentSale.lignes;
-      const canRewriteLines =
-        !alreadyDeducted && Array.isArray(saleData.products) && saleData.products.length > 0;
+      const hasNewLines = Array.isArray(saleData.products) && saleData.products.length > 0;
+      // ⚡ Une vente déjà encaissée peut être réécrite si rewriteLines === true (édition complète)
+      const canRewriteLines = hasNewLines && (!alreadyDeducted || saleData.rewriteLines === true);
+      let stockRestored = false;
+
+      // 1) Vente déjà encaissée : on remet l'ancien stock AVANT de changer les lignes
+      if (alreadyDeducted && canRewriteLines) {
+        await restoreStockForLines(currentSale.lignes);
+        stockRestored = true;
+      }
 
       if (canRewriteLines) {
         const newLignes = saleData.products.map(p => ({
@@ -1209,8 +1217,9 @@ export function DataProvider({ children }) {
         headerUpdate.monnaie_rendue = Number(saleData.changeGiven) > 0 ? Number(saleData.changeGiven) : null;
       }
       if (willBePaid) headerUpdate.user_name = cashierName;
-      if (!alreadyDeducted && saleData.clientId) headerUpdate.client_id = saleData.clientId;
-      if (!alreadyDeducted && saleData.date) headerUpdate.date_vente = saleData.date;
+      const mayChangeHeader = !alreadyDeducted || saleData.rewriteLines === true;
+      if (mayChangeHeader && saleData.clientId) headerUpdate.client_id = saleData.clientId;
+      if (mayChangeHeader && saleData.date) headerUpdate.date_vente = saleData.date;
 
       const { error: venteErr } = await supabase
         .from('ventes')
@@ -1218,9 +1227,10 @@ export function DataProvider({ children }) {
         .eq('id', id);
       if (venteErr) throw venteErr;
 
-      if (!alreadyDeducted && willBePaid) {
+      // 2) Déduire le nouveau stock
+      if (willBePaid && (!alreadyDeducted || stockRestored)) {
         await deductStockForLines(lignesForStock);
-      } else if (alreadyDeducted && willBePending) {
+      } else if (alreadyDeducted && willBePending && !stockRestored) {
         await restoreStockForLines(currentSale.lignes);
       }
 

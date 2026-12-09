@@ -4,7 +4,7 @@ import PageHeader from '../components/common/PageHeader';
 import SaleModal from '../components/modals/SaleModal';
 import InvoiceModal from '../components/modals/InvoiceModal';
 import TicketModal from '../components/modals/TicketModal';
-import { Receipt, FileText, Star, Calendar } from 'lucide-react';
+import { Receipt, FileText, Star, Calendar, Pencil } from 'lucide-react';
 import { formatMoney } from '../utils/format';
 import { formatDate } from '../utils/dates';
 import { saleTotal, saleRest, isOverdue, CREDIT_DAYS } from '../utils/salesStats';
@@ -32,6 +32,7 @@ export default function Caisse() {
   const [modalOpen, setModalOpen] = useState(false);
   const [editSale, setEditSale] = useState(null);
   const [startAsCredit, setStartAsCredit] = useState(false);
+  const [fullEdit, setFullEdit] = useState(false);
 
   const [lastSale, setLastSale] = useState(null);
   const [invoiceOpen, setInvoiceOpen] = useState(false);
@@ -110,11 +111,23 @@ export default function Caisse() {
 
   const counts = { pending: pendingSales.length, credit: creditSales.length, paid: paidSales.length };
 
-  const handleOpenCaisse = (sale = null, credit = false) => {
+  const handleOpenCaisse = (sale = null, credit = false, full = false) => {
     setEditSale(sale);
     setStartAsCredit(credit);
+    setFullEdit(full);
     setModalOpen(true);
   };
+
+  // ⚡ Bouton « Modifier la vente » (édition complète, même si déjà encaissée)
+  const editButton = (sale, size = 'w-8 h-8') => (
+    <button
+      onClick={() => handleOpenCaisse(sale, false, true)}
+      className={`${size} bg-amber-50 text-amber-600 rounded-lg hover:bg-amber-100 flex items-center justify-center`}
+      title="Modifier la vente"
+    >
+      <Pencil className="w-3.5 h-3.5" />
+    </button>
+  );
 
   const handleSaleComplete = (saleData, docType) => {
     setLastSale(saleData);
@@ -266,6 +279,7 @@ export default function Caisse() {
                           <td className="px-4 py-3 text-right font-bold">{formatMoney(saleTotal(sale))}</td>
                           <td className="px-4 py-3">
                             <div className="flex justify-center gap-2">
+                              {editButton(sale)}
                               {fidele && (
                                 <button
                                   onClick={() => handleOpenCaisse(sale, true)}
@@ -337,6 +351,7 @@ export default function Caisse() {
                               >
                                 <FileText className="w-3.5 h-3.5" />
                               </button>
+                              {editButton(sale)}
                               <button
                                 onClick={() => handleOpenCaisse(sale)}
                                 className="px-3 py-1.5 bg-emerald-600 text-white rounded-lg text-xs font-semibold hover:bg-emerald-700"
@@ -391,6 +406,7 @@ export default function Caisse() {
                             >
                               <Receipt className="w-3 h-3" />
                             </button>
+                            {editButton(sale, 'w-7 h-7')}
                           </div>
                         </td>
                       </tr>
@@ -410,6 +426,7 @@ export default function Caisse() {
         onClose={() => setModalOpen(false)}
         sale={editSale}
         startAsCredit={startAsCredit}
+        fullEdit={fullEdit}
         onSuccess={handleSaleComplete}
       />
 

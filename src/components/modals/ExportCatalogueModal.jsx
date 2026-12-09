@@ -5,6 +5,7 @@ import { formatMoney } from '../../utils/format';
 import { formatEmplacement } from '../../utils/emplacement';
 import { getPromoInfo } from '../../utils/productDisplay';
 import { getPriceForTier } from '../../utils/pricing';
+import { Download, Printer, Loader2 } from 'lucide-react';
 
 // ⚡ Calcule le stock réel d'un produit depuis ses lots
 const getStock = (p) => {
@@ -45,6 +46,7 @@ export default function ExportCatalogueModal({ isOpen, onClose }) {
   const [onlyPromo, setOnlyPromo] = useState(false);
   const [search, setSearch] = useState('');
   const [stockFilter, setStockFilter] = useState('all');
+  const [downloading, setDownloading] = useState(false);
 
   const company = settings?.company || {};
 
@@ -108,6 +110,171 @@ export default function ExportCatalogueModal({ isOpen, onClose }) {
     if (stockFilter === 'zero') return 'PRODUITS EN RUPTURE DE STOCK';
     return 'CATALOGUE PRODUITS';
   }, [onlyPromo, stockFilter]);
+
+  // ⚡ Télécharge directement le PDF dans le PC (sans boîte d'impression)
+  const handleDownloadPdf = async () => {
+    if (downloading) return;
+    setDownloading(true);
+    try {
+      const [{ jsPDF }, autoTableModule] = await Promise.all([
+        import('jspdf'),
+        import('jspdf-autotable')
+      ]);
+      const autoTable = autoTableModule.default;
+
+      const headerColor = onlyPromo ? '#c2410c' : (stockFilter === 'zero' ? '#dc2626' : '#065f46');
+      const evenColor = onlyPromo ? '#fff7ed' : (stockFilter === 'zero' ? '#fef2f2' : '#f0fdf4');
+
+      const columns = [
+        { header: 'Code', dataKey: 'code' },
+        { header: 'Désignation', dataKey: 'name' },
+        ...(withType ? [{ header: 'Type', dataKey: 'type' }] : []),
+        ...(withEmplacement ? [{ header: 'Emplacement', dataKey: 'loc' }] : []),
+        ...(withStock ? [{ header: 'Stock', dataKey: 'stock' }] : []),
+        ...(showPromoColumn ? [{ header: 'Promo', dataKey: 'promo' }] : []),
+        ...priceCols.map(o => ({ header: o.label, dataKey: `price_${o.id}` }))
+      ];
+
+      const body = filtered.map(p => {
+        const promo = getPromoInfo(p);
+        const row = {
+          code: pdfText(p.id),
+          name: pdfText(p.name),
+          type: pdfText(p.type || ''),
+          loc: pdfText(formatEmplacement(p) || ''),
+          stock: String(getStock(p)),
+          promo: promo ? `-${promo.max}%${promo.count > 1 ? ` (${promo.count} lots)` : ''}` : '-'
+        };
+        priceCols.forEach(o => { row[`price_${o.id}`] = pdfText(formatMoney(o.get(p))); });
+        return row;
+      });
+
+      const doc = new jsPDF({
+        orientation: columns.length > 6 ? 'landscape' : 'portrait',
+        unit: 'mm',
+        format: 'a4'
+      });
+      const pageW = doc.internal.pageSize.getWidth();
+      const pageH = doc.internal.pageSize.getHeight();
+      const M = 14;
+
+      // ----- En-tête (page 1) -----
+      const logo = await loadImageForPdf(new URL('/logo.png', window.location.origin).href);
+      let textX = M;
+      if (logo) {
+        const size = 15;
+        const ratio = logo.w / logo.h || 1;
+        const w = ratio >= 1 ? size : size * ratio;
+        const h = ratio >= 1 ? size / ratio : size;
+        doc.addImage(logo.data, 'PNG', M, 10, w, h);
+        textX = M + size + 4;
+      }
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(15);
+      doc.setTextColor(headerColor);
+      doc.text(pdfText(company.name || 'CATALOGUE'), textX, 15);
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8);
+      doc.setTextColor('#6b7280');
+      let subY = 20;
+      if (company.address) { doc.text(pdfText(company.address), textX, subY); subY += 4; }
+      if (company.phone) { doc.text(pdfText(`Tél : ${company.phone}`), textX, subY); }
+
+      const today = new Date().toLocaleDateString('fr-FR', { day: '2-digit', month: 'long', year: 'numeric' });
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(11);
+      doc.setTextColor(headerColor);
+      doc.text(docTitle, pageW - M, 14, { align: 'right' });
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8.5);
+      doc.setTextColor('#374151');
+      doc.text(pdfText(today), pageW - M, 19, { align: 'right' });
+      doc.text(`${filtered.length} produit(s)`, pageW - M, 23.5, { align: 'right' });
+
+      doc.setDrawColor(headerColor);
+      doc.setLineWidth(0.6);
+      doc.line(M, 29, pageW - M, 29);
+
+      const notes = [];
+      if (stockFilter === 'stock') notes.push('Produits avec stock > 0 uniquement');
+      if (stockFilter === 'zero') notes.push('Produits en rupture (stock = 0) uniquement');
+      if (hasPriceFilter) {
+        notes.push(
+          `Filtre ${filterOpt.label} : ${minValue !== null ? `min ${formatMoney(minValue)}` : ''}${minValue !== null && maxValue !== null ? ' - ' : ''}${maxValue !== null ? `max ${formatMoney(maxValue)}` : ''}`
+        );
+      }
+      if (search) notes.push(`Recherche : « ${search} »`);
+      if (onlyPromo) notes.push('Produits en promotion uniquement');
+      if (notes.length) {
+        doc.setFontSize(8);
+        doc.setTextColor('#6b7280');
+        doc.text(pdfText(notes.join('  |  ')), M, 34);
+      }
+
+      // ----- Tableau -----
+      autoTable(doc, {
+        columns,
+        body,
+        startY: notes.length ? 38 : 34,
+        margin: { top: 14, left: M, right: M, bottom: 16 },
+        theme: 'striped',
+        styles: { font: 'helvetica', fontSize: 8.5, cellPadding: 2, valign: 'middle', overflow: 'linebreak' },
+        headStyles: { fillColor: headerColor, textColor: '#ffffff', fontStyle: 'bold' },
+        alternateRowStyles: { fillColor: evenColor },
+        columnStyles: {
+          code: { cellWidth: 'wrap', fontStyle: 'bold', textColor: headerColor },
+          name: { fontStyle: 'bold' },
+          loc: { textColor: '#0369a1', fontSize: 8 },
+          stock: { cellWidth: 'wrap' },
+          promo: { cellWidth: 'wrap' }
+        },
+        didParseCell: (d) => {
+          const key = String(d.column.dataKey);
+          if (key === 'stock' || key === 'promo') d.cell.styles.halign = 'center';
+          if (key.startsWith('price_')) {
+            d.cell.styles.halign = 'right';
+            d.cell.styles.cellWidth = 'wrap';
+            if (d.section === 'body') { d.cell.styles.fontStyle = 'bold'; d.cell.styles.textColor = '#047857'; }
+          }
+          if (d.section === 'body' && key === 'stock') {
+            const n = Number(d.cell.raw);
+            d.cell.styles.fontStyle = 'bold';
+            d.cell.styles.textColor = n <= 0 ? '#dc2626' : n < 10 ? '#ea580c' : '#047857';
+          }
+          if (d.section === 'body' && key === 'promo' && d.cell.raw !== '-') {
+            d.cell.styles.textColor = '#c2410c';
+            d.cell.styles.fontStyle = 'bold';
+          }
+        }
+      });
+
+      // ----- Pied de page + numéros de page -----
+      const pages = doc.getNumberOfPages();
+      for (let i = 1; i <= pages; i++) {
+        doc.setPage(i);
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(7.5);
+        doc.setTextColor('#6b7280');
+        doc.setDrawColor('#9ca3af');
+        doc.setLineWidth(0.2);
+        doc.line(M, pageH - 11, pageW - M, pageH - 11);
+        doc.text(
+          pdfText(`${company.name || ''} - NIF ${company.nif || '-'} - STAT ${company.stat || '-'}`),
+          pageW / 2, pageH - 7, { align: 'center' }
+        );
+        doc.text(`Page ${i}/${pages}`, pageW - M, pageH - 7, { align: 'right' });
+      }
+
+      const slug = docTitle.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
+      doc.save(`${slug}_${new Date().toISOString().slice(0, 10)}.pdf`);
+    } catch (err) {
+      console.error('Erreur export PDF:', err);
+      alert("Impossible de générer le PDF : " + (err?.message || 'erreur inconnue') +
+        "\n(Vérifiez que « jspdf » et « jspdf-autotable » sont installés : npm i jspdf jspdf-autotable)");
+    } finally {
+      setDownloading(false);
+    }
+  };
 
   const handleExport = () => {
     const rows = filtered.map(p => {
@@ -300,10 +467,20 @@ export default function ExportCatalogueModal({ isOpen, onClose }) {
           <button onClick={onClose} className="px-4 py-2 border border-gray-200 rounded-lg text-xs">Annuler</button>
           <button
             onClick={handleExport}
-            disabled={priceCols.length === 0}
-            className="px-4 py-2 bg-emerald-600 text-white rounded-lg text-xs font-semibold hover:bg-emerald-700 disabled:opacity-40 disabled:cursor-not-allowed"
+            disabled={priceCols.length === 0 || downloading}
+            title="Ouvre la boîte d'impression (aperçu, imprimer ou enregistrer en PDF)"
+            className="px-4 py-2 border border-emerald-300 text-emerald-700 rounded-lg text-xs font-semibold hover:bg-emerald-50 disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-1.5"
           >
-            Générer le PDF
+            <Printer className="w-3.5 h-3.5" /> Imprimer / Aperçu
+          </button>
+          <button
+            onClick={handleDownloadPdf}
+            disabled={priceCols.length === 0 || filtered.length === 0 || downloading}
+            className="px-4 py-2 bg-emerald-600 text-white rounded-lg text-xs font-semibold hover:bg-emerald-700 disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-1.5"
+          >
+            {downloading
+              ? <><Loader2 className="w-3.5 h-3.5 animate-spin" /> Création du PDF...</>
+              : <><Download className="w-3.5 h-3.5" /> Télécharger le PDF</>}
           </button>
         </>
       }
@@ -524,7 +701,7 @@ export default function ExportCatalogueModal({ isOpen, onClose }) {
 
         <div className="rounded-lg bg-emerald-50 border border-emerald-100 px-3 py-2 text-[11px] text-emerald-800 leading-relaxed">
           Le PDF contient <strong>Code</strong>, <strong>Nom</strong>, le <strong>Stock</strong> (si coché) et les <strong>prix cochés</strong>.
-          Dans la boîte d'impression, choisissez <strong>« Enregistrer au format PDF »</strong>.
+          <strong>« Télécharger le PDF »</strong> enregistre directement le fichier sur votre ordinateur ; <strong>« Imprimer / Aperçu »</strong> ouvre la boîte d'impression.
         </div>
       </div>
     </Modal>
@@ -538,4 +715,30 @@ function escapeHtml(str) {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
+}
+
+// Les espaces insécables (séparateurs de milliers) s'affichent mal dans un PDF jsPDF : on les remplace
+function pdfText(str) {
+  return String(str ?? '').replace(/[\u202f\u00a0]/g, ' ');
+}
+
+// Charge le logo en base64 pour l'insérer dans le PDF (null si introuvable)
+function loadImageForPdf(url) {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      try {
+        const canvas = document.createElement('canvas');
+        canvas.width = img.naturalWidth;
+        canvas.height = img.naturalHeight;
+        canvas.getContext('2d').drawImage(img, 0, 0);
+        resolve({ data: canvas.toDataURL('image/png'), w: img.naturalWidth, h: img.naturalHeight });
+      } catch {
+        resolve(null);
+      }
+    };
+    img.onerror = () => resolve(null);
+    img.src = url;
+  });
 }
