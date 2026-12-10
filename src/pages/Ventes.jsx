@@ -17,6 +17,9 @@ import {
   saleTotal, saleRest, isCounted, isOverdue, todayStr, monthOf
 } from '../utils/salesStats';
 
+// Classes communes de l'en-tête : collé en haut pendant le défilement de la page
+const th = 'sticky top-0 z-20 bg-emerald-600 px-4 py-3 font-bold text-white';
+
 const PERIODS = [
   { id: 'today', label: "Aujourd'hui" },
   { id: 'week', label: 'Cette semaine' },
@@ -190,23 +193,24 @@ export default function Ventes() {
       </div>
 
       <div className="bg-white rounded-2xl border border-emerald-100 shadow-sm">
-        <div className="overflow-x-auto">
+        {/* Pas d'overflow ici, sinon le sticky ne suit plus la page */}
+        <div>
           <table className="w-full text-xs">
-            <thead className="sticky top-0 z-20 bg-emerald-600">
+            <thead>
               <tr>
-                <th className="px-4 py-3 text-left font-bold text-white rounded-tl-2xl">Facture</th>
-                <th className="px-4 py-3 text-left font-bold text-white">Date</th>
-                <th className="px-4 py-3 text-left font-bold text-white">Client</th>
-                <th className="px-4 py-3 text-left font-bold text-white">Type</th>
-                <th className="px-4 py-3 text-left font-bold text-white">Produits</th>
-                <th className="px-4 py-3 text-left font-bold text-white">Cartons</th>
-                <th className="px-4 py-3 text-left font-bold text-white">Total</th>
-                <th className="px-4 py-3 text-left font-bold text-white">Reste à payer</th>
-                <th className="px-4 py-3 text-left font-bold text-white">Paiement</th>
-                <th className="px-4 py-3 text-left font-bold text-white">Échéance</th>
-                <th className="px-4 py-3 text-left font-bold text-white">Utilisateur</th>
-                <th className="px-4 py-3 text-left font-bold text-white">Statut</th>
-                <th className="px-4 py-3 text-center font-bold text-white rounded-tr-2xl">Actions</th>
+                <th className={`${th} text-left rounded-tl-2xl`}>Facture</th>
+                <th className={`${th} text-left`}>Date</th>
+                <th className={`${th} text-left`}>Client</th>
+                <th className={`${th} text-left`}>Type</th>
+                <th className={`${th} text-left`}>Produits</th>
+                <th className={`${th} text-left`}>Cartons</th>
+                <th className={`${th} text-left`}>Total</th>
+                <th className={`${th} text-left`}>Reste à payer</th>
+                <th className={`${th} text-left`}>Paiement</th>
+                <th className={`${th} text-left`}>Échéance</th>
+                <th className={`${th} text-left`}>Utilisateur</th>
+                <th className={`${th} text-left`}>Statut</th>
+                <th className={`${th} text-center rounded-tr-2xl`}>Actions</th>
               </tr>
             </thead>
             <tbody>

@@ -27,6 +27,9 @@ const TIER_LABELS = {
 
 const PAGE_SIZE = 50;
 
+// Classes communes de l'en-tête : collé en haut pendant le défilement de la page
+const th = 'sticky top-0 z-20 px-4 py-3 font-bold';
+
 export default function Produits() {
   const { products, deleteProduct } = useData();
   const { showToast } = useToast();
@@ -137,17 +140,18 @@ export default function Produits() {
         )}
       </div>
 
+      {/* Pas d'overflow ici, sinon le sticky ne suit plus la page */}
       <div className="bg-white rounded-2xl border border-emerald-100 shadow-sm">
-        <div className="overflow-x-auto">
+        <div>
           <table className="w-full text-xs">
-            <thead className="sticky top-0 z-20 bg-emerald-600">
+            <thead>
               <tr>
-                <th className="px-4 py-3 text-left font-bold text-white rounded-tl-2xl">Code</th>
-                <th className="px-4 py-3 text-left font-bold text-white">Produit</th>
-                <th className="px-4 py-3 text-left font-bold text-white">Type</th>
-                <th className="px-4 py-3 text-left font-bold text-white">Cond.</th>
-                <th className="px-4 py-3 text-left font-bold text-white">Prix achat</th>
-                <th className="px-4 py-3 text-left font-bold text-white">TVA</th>
+                <th className={`${th} bg-emerald-600 text-left text-white rounded-tl-2xl`}>Code</th>
+                <th className={`${th} bg-emerald-600 text-left text-white`}>Produit</th>
+                <th className={`${th} bg-emerald-600 text-left text-white`}>Type</th>
+                <th className={`${th} bg-emerald-600 text-left text-white`}>Cond.</th>
+                <th className={`${th} bg-emerald-600 text-left text-white`}>Prix achat</th>
+                <th className={`${th} bg-emerald-600 text-left text-white`}>TVA</th>
 
                 {PRICE_TIERS.map(t => {
                   const isDiscount = t.id === 'discount5' || t.id === 'discount10';
@@ -155,12 +159,12 @@ export default function Produits() {
                     <th
                       key={t.id}
                       title={t.hint}
-                      className={`px-4 py-3 text-left font-bold whitespace-nowrap ${
+                      className={`${th} text-left whitespace-nowrap ${
                         isDiscount
                           ? 'text-orange-800 bg-orange-100'
                           : t.id === 'retail'
                             ? 'text-emerald-800 bg-emerald-100'
-                            : 'text-white'
+                            : 'text-white bg-emerald-600'
                       }`}
                     >
                       {TIER_LABELS[t.id] || t.label}
@@ -169,14 +173,14 @@ export default function Produits() {
                 })}
 
                 <th
-                  className="px-4 py-3 text-left font-bold text-emerald-800 bg-emerald-100"
+                  className={`${th} text-left text-emerald-800 bg-emerald-100`}
                   title="Somme des quantités de tous les lots du produit"
                 >
                   Stock réel (lots)
                 </th>
-                <th className="px-4 py-3 text-left font-bold text-orange-800 bg-orange-100" title="Modifiable depuis la page Lots">Promo</th>
-                <th className="px-4 py-3 text-left font-bold text-sky-800 bg-sky-100" title="Modifiable depuis la page Lots">Emplacement</th>
-                <th className="px-4 py-3 text-center font-bold text-white rounded-tr-2xl">Actions</th>
+                <th className={`${th} text-left text-orange-800 bg-orange-100`} title="Modifiable depuis la page Lots">Promo</th>
+                <th className={`${th} text-left text-sky-800 bg-sky-100`} title="Modifiable depuis la page Lots">Emplacement</th>
+                <th className={`${th} bg-emerald-600 text-center text-white rounded-tr-2xl`}>Actions</th>
               </tr>
             </thead>
             <tbody>
