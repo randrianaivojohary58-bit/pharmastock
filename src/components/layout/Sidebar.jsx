@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useRef } from 'react';
 import { NavLink } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import ConfirmModal from '../common/ConfirmModal';
@@ -6,8 +6,9 @@ import {
   LayoutDashboard, Package, Boxes, MapPin, ShoppingCart, DollarSign,
   Users, Building2, Warehouse, ClipboardList, CreditCard, ArrowLeftRight,
   BarChart3, ScrollText, HelpCircle, Settings, X, LogOut,
-  ChevronLeft, ChevronRight, MonitorPlay
+  ChevronLeft, ChevronRight, MonitorPlay, DatabaseBackup, Loader2, Check, Upload
 } from 'lucide-react';
+import { downloadBackup, readBackupFile, restoreBackup } from '../../utils/backup';
 
 // Couleur propre à chaque groupe du menu
 const SECTION_TONES = {
@@ -66,6 +67,74 @@ const menuSections = [
 export default function Sidebar({ isOpen, onClose, isCollapsed, setIsCollapsed }) {
   const { profile, signOut } = useAuth();
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
+  const [backupState, setBackupState] = useState('idle'); // idle | running | done
+  const [backupStep, setBackupStep] = useState('');
+
+  // ⚡ Restauration depuis un fichier de sauvegarde
+  const fileInputRef = useRef(null);
+  const [restoreInfo, setRestoreInfo] = useState(null); // { payload, counts, createdAt }
+  const [restoring, setRestoring] = useState(false);
+
+  const handlePickFile = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = ''; // permet de rechoisir le même fichier
+    if (!file) return;
+    try {
+      setRestoreInfo(await readBackupFile(file));
+    } catch (err) {
+      alert(err.message);
+    }
+  };
+
+  const handleConfirmRestore = async () => {
+    if (!restoreInfo) return;
+    setRestoring(true);
+    try {
+      const errors = await restoreBackup(restoreInfo.payload, setBackupStep);
+      const failed = Object.entries(errors);
+      if (failed.length) {
+        alert('Restauration terminée avec des erreurs :\n' + failed.map(([t, m]) => `- ${t} : ${m}`).join('\n'));
+      } else {
+        alert('Restauration terminée avec succès. La page va se recharger.');
+      }
+      window.location.reload();
+    } catch (err) {
+      alert('Échec de la restauration : ' + (err?.message || 'erreur inconnue'));
+    } finally {
+      setRestoring(false);
+      setBackupStep('');
+      setRestoreInfo(null);
+    }
+  };
+
+  const restoreMessage = restoreInfo
+    ? `Sauvegarde du ${restoreInfo.createdAt ? new Date(restoreInfo.createdAt).toLocaleString('fr-FR') : 'date inconnue'} : ` +
+      `${restoreInfo.counts.produits} produits, ${restoreInfo.counts.lots} lots, ${restoreInfo.counts.ventes} ventes, ` +
+      `${restoreInfo.counts.clients} clients, ${restoreInfo.counts.achats} achats.\n\n` +
+      `ATTENTION : les données actuelles qui ont le même identifiant seront REMPLACÉES par celles de la sauvegarde ` +
+      `(stocks, prix, ventes). Les ventes et mouvements faits depuis cette sauvegarde seront écrasés. Continuer ?`
+    : '';
+
+  // ⚡ Sauvegarde complète : télécharge un fichier .json sur le PC
+  const handleBackup = async () => {
+    if (backupState === 'running') return;
+    setBackupState('running');
+    try {
+      const { filename, errors } = await downloadBackup(setBackupStep);
+      const failed = Object.keys(errors);
+      if (failed.length) {
+        alert(`Sauvegarde téléchargée (${filename}) mais ces tables n'ont pas pu être lues : ${failed.join(', ')}`);
+      }
+      setBackupState('done');
+      setTimeout(() => setBackupState('idle'), 3000);
+    } catch (err) {
+      console.error('Erreur sauvegarde:', err);
+      alert('Échec de la sauvegarde : ' + (err?.message || 'erreur inconnue'));
+      setBackupState('idle');
+    } finally {
+      setBackupStep('');
+    }
+  };
 
   const canSee = (item) => {
     if (!item.roles) return true;
@@ -185,6 +254,43 @@ export default function Sidebar({ isOpen, onClose, isCollapsed, setIsCollapsed }
 
         {/* FOOTER */}
         <div className="p-4 border-t border-white/10 space-y-1">
+          {profile?.roleKey === 'admin' && (
+            <>
+            <input ref={fileInputRef} type="file" accept=".json,application/json" onChange={handlePickFile} className="hidden" />
+            <button
+              onClick={() => fileInputRef.current?.click()}
+              disabled={restoring || backupState === 'running'}
+              title={isCollapsed ? 'Restaurer' : 'Restaurer depuis un fichier de sauvegarde'}
+              className={`flex items-center w-full rounded-lg text-xs transition-colors text-gray-300 hover:text-amber-300 hover:bg-amber-500/10 disabled:opacity-60 ${
+                isCollapsed ? 'justify-center h-12 w-12 mx-auto' : 'gap-2 h-10 px-3'
+              }`}
+            >
+              {restoring
+                ? <Loader2 className={`text-amber-400 shrink-0 animate-spin ${isCollapsed ? 'w-6 h-6' : 'w-4 h-4'}`} />
+                : <Upload className={`text-amber-400 shrink-0 ${isCollapsed ? 'w-6 h-6' : 'w-4 h-4'}`} />}
+              {!isCollapsed && <span className="whitespace-nowrap">{restoring ? `Restauration… ${backupStep}` : 'Restaurer'}</span>}
+            </button>
+            <button
+              onClick={handleBackup}
+              disabled={backupState === 'running'}
+              title={isCollapsed ? 'Sauvegarde' : 'Télécharger une sauvegarde de toutes les données'}
+              className={`flex items-center w-full rounded-lg text-xs transition-colors text-gray-300 hover:text-emerald-300 hover:bg-emerald-500/10 disabled:opacity-60 disabled:cursor-wait ${
+                isCollapsed ? 'justify-center h-12 w-12 mx-auto' : 'gap-2 h-10 px-3'
+              }`}
+            >
+              {backupState === 'running'
+                ? <Loader2 className={`text-emerald-400 shrink-0 animate-spin ${isCollapsed ? 'w-6 h-6' : 'w-4 h-4'}`} />
+                : backupState === 'done'
+                  ? <Check className={`text-emerald-400 shrink-0 ${isCollapsed ? 'w-6 h-6' : 'w-4 h-4'}`} />
+                  : <DatabaseBackup className={`text-emerald-400 shrink-0 ${isCollapsed ? 'w-6 h-6' : 'w-4 h-4'}`} />}
+              {!isCollapsed && (
+                <span className="whitespace-nowrap">
+                  {backupState === 'running' ? `Sauvegarde… ${backupStep}` : backupState === 'done' ? 'Sauvegarde téléchargée' : 'Sauvegarde'}
+                </span>
+              )}
+            </button>
+            </>
+          )}
           <button
             onClick={handleLogoutClick}
             title={isCollapsed ? "Déconnexion" : undefined}
@@ -197,6 +303,14 @@ export default function Sidebar({ isOpen, onClose, isCollapsed, setIsCollapsed }
           </button>
         </div>
       </aside>
+
+      <ConfirmModal
+        isOpen={!!restoreInfo}
+        title="Restaurer la sauvegarde ?"
+        message={restoreMessage}
+        onConfirm={handleConfirmRestore}
+        onCancel={() => setRestoreInfo(null)}
+      />
 
       <ConfirmModal
         isOpen={showLogoutConfirm}

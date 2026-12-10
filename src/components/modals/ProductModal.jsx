@@ -21,6 +21,10 @@ const CONDS = [
   'Étui'
 ];
 
+// ⚡ Types ajoutés (s'ajoutent à la liste PRODUCT_TYPES sans doublon)
+const EXTRA_TYPES = ['Comprimé vaginal', 'Inhalateur'];
+const ALL_TYPES = [...PRODUCT_TYPES, ...EXTRA_TYPES.filter(t => !PRODUCT_TYPES.includes(t))];
+
 // Taux de majoration en cascade depuis le prix revendeur
 const RATE_5 = 0.10;   // mahasoa vaovao = revendeur × 1.10
 const RATE_10 = 0.21;  // salfa vohema   = revendeur × 1.21
@@ -73,9 +77,9 @@ export default function ProductModal({ isOpen, onClose, product }) {
     .sort((a, b) => a.name.localeCompare(b.name));
   const selectedBase = products.find(p => p.id === form.baseId);
 
-  const typeOptions = !form.type || PRODUCT_TYPES.includes(form.type)
-    ? PRODUCT_TYPES
-    : [form.type, ...PRODUCT_TYPES];
+  const typeOptions = !form.type || ALL_TYPES.includes(form.type)
+    ? ALL_TYPES
+    : [form.type, ...ALL_TYPES];
 
   const handleNameChange = (value) => {
     setForm(f => ({
