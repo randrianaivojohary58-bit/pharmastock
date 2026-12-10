@@ -37,6 +37,14 @@ const Barcode = ({ value = '', height = 36 }) => {
   );
 };
 
+// ⚡ Heure de la vente (HH:mm), issue de la date/heure de création
+const saleTime = (sale) => {
+  if (!sale?.createdAt) return '';
+  const d = new Date(sale.createdAt);
+  if (isNaN(d.getTime())) return '';
+  return d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+};
+
 export default function TicketModal({ isOpen, onClose, sale }) {
   const { settings, products: catalog } = useData();
   const printRef = useRef(null);
@@ -226,7 +234,7 @@ export default function TicketModal({ isOpen, onClose, sale }) {
           {/* Infos vente */}
           <div className="small">
             <div className="row"><span>N° :</span><span className="bold">{sale.number || '—'}</span></div>
-            <div className="row"><span>Date :</span><span>{formatDate(sale.date)}</span></div>
+            <div className="row"><span>Date :</span><span>{formatDate(sale.date)}{saleTime(sale) && ` ${saleTime(sale)}`}</span></div>
             <div className="row"><span>Client :</span><span>{sale.client || 'Client comptant'}</span></div>
             <div className="row">
               <span>{isProforma ? 'Établi par :' : 'Caissier :'}</span>

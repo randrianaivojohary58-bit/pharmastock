@@ -74,6 +74,7 @@ const mapSaleRow = (s) => ({
   id: s.id,
   number: s.numero_facture,
   date: s.date_vente,
+  createdAt: s.created_at || null, // ⚡ date + heure exacte de création de la vente
   client: s.client?.nom,
   clientType: s.client?.type,
   clientId: s.client_id,

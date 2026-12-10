@@ -42,6 +42,14 @@ const Barcode = ({ value = '', height = 40 }) => {
   );
 };
 
+// ⚡ Heure de la vente (HH:mm), issue de la date/heure de création
+const saleTime = (sale) => {
+  if (!sale?.createdAt) return '';
+  const d = new Date(sale.createdAt);
+  if (isNaN(d.getTime())) return '';
+  return d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+};
+
 export default function InvoiceModal({ isOpen, onClose, sale }) {
   const { clients, products, settings } = useData();
   const printRef = useRef(null);
@@ -219,7 +227,7 @@ export default function InvoiceModal({ isOpen, onClose, sale }) {
 
           <div className="border border-gray-300 rounded p-3">
             <strong className="block text-[9px] text-gray-500 uppercase tracking-widest mb-1.5">Détails du document</strong>
-            <div className="flex justify-between"><span className="text-gray-500">Date</span><strong>{formatDate(sale.date)}</strong></div>
+            <div className="flex justify-between"><span className="text-gray-500">Date</span><strong>{formatDate(sale.date)}{saleTime(sale) && ` à ${saleTime(sale)}`}</strong></div>
             {!isProforma && (
               <div className="flex justify-between"><span className="text-gray-500">Mode de paiement</span><strong>{sale.payment}</strong></div>
             )}

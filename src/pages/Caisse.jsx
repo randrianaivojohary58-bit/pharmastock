@@ -27,6 +27,14 @@ const PERIODS = [
 const TH = 'px-4 py-3 text-left font-bold text-white';
 const TH_R = 'px-4 py-3 text-right font-bold text-white';
 
+// ⚡ Heure de la vente (HH:mm) à partir de la date/heure de création
+const saleTime = (sale) => {
+  if (!sale?.createdAt) return '';
+  const d = new Date(sale.createdAt);
+  if (isNaN(d.getTime())) return '';
+  return d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+};
+
 export default function Caisse() {
   const { sales, clients } = useData();
   const [modalOpen, setModalOpen] = useState(false);
@@ -40,11 +48,11 @@ export default function Caisse() {
 
   const [tab, setTab] = useState('pending');
   const [search, setSearch] = useState('');
-  // ⚡ Filtre par défaut sur "Aujourd'hui"
-  const [periodFilter, setPeriodFilter] = useState('today');
+  const [periodFilter, setPeriodFilter] = useState('all');
   const [customStart, setCustomStart] = useState('');
   const [customEnd, setCustomEnd] = useState('');
 
+  // ⚡ Récupère le délai de crédit d'un client
   const getClientCreditDays = (clientName) => {
     const client = clients.find(c => c.name === clientName);
     return Number(client?.creditDays) || CREDIT_DAYS;
@@ -96,7 +104,7 @@ export default function Caisse() {
   const pendingAll = sales.filter(s => s.status === 'En attente' && isDateInPeriod(s.date));
   const pendingSales = pendingAll
     .filter(matches)
-    .sort((a, b) => new Date(b.date) - new Date(a.date));
+    .sort((a, b) => (new Date(b.date) - new Date(a.date)) || (new Date(b.createdAt || 0) - new Date(a.createdAt || 0)));
 
   const creditAll = sales
     .filter(s => s.status === 'Partielle')
@@ -107,7 +115,7 @@ export default function Caisse() {
   const paidAll = sales.filter(s => s.status === 'Payée' && isDateInPeriod(s.date));
   const paidSales = paidAll
     .filter(matches)
-    .sort((a, b) => new Date(b.date) - new Date(a.date));
+    .sort((a, b) => (new Date(b.date) - new Date(a.date)) || (new Date(b.createdAt || 0) - new Date(a.createdAt || 0)));
 
   const counts = { pending: pendingSales.length, credit: creditSales.length, paid: paidSales.length };
 
@@ -118,6 +126,7 @@ export default function Caisse() {
     setModalOpen(true);
   };
 
+  // ⚡ Bouton « Modifier la vente » (édition complète, même si déjà encaissée)
   const editButton = (sale, size = 'w-8 h-8') => (
     <button
       onClick={() => handleOpenCaisse(sale, false, true)}
@@ -129,7 +138,12 @@ export default function Caisse() {
   );
 
   const handleSaleComplete = (saleData, docType) => {
-    setLastSale(saleData);
+    // ⚡ La facture/ticket a besoin de l'heure : on la reprend de la vente enregistrée (ou l'heure actuelle)
+    const saved = sales.find(s => s.number === saleData.number);
+    setLastSale({
+      ...saleData,
+      createdAt: saleData.createdAt || saved?.createdAt || new Date().toISOString()
+    });
     setModalOpen(false);
     if (docType === 'Ticket') setTicketOpen(true);
     else setInvoiceOpen(true);
@@ -259,11 +273,15 @@ export default function Caisse() {
                       const fidele = isFideleSale(sale);
                       const late = clientOverdueCount(sale);
                       const canCredit = fidele && late === 0;
+                      // ⚡ Affiche le vrai délai du client
                       const clientCreditDays = getClientCreditDays(sale.client);
                       return (
                         <tr key={sale.id} className="border-t border-emerald-100 odd:bg-white even:bg-emerald-50/40 hover:bg-emerald-100/60 transition-colors">
                           <td className="px-4 py-3 font-mono text-emerald-700 font-bold">{sale.number}</td>
-                          <td className="px-4 py-3">{formatDate(sale.date)}</td>
+                          <td className="px-4 py-3">
+                          {formatDate(sale.date)}
+                          {saleTime(sale) && <div className="text-[10px] text-gray-500 font-semibold">{saleTime(sale)}</div>}
+                        </td>
                           <td className="px-4 py-3">
                             <strong className="text-gray-800">{sale.client}</strong>
                             {fidele && <Star className="inline w-3 h-3 ml-1 text-yellow-500 fill-yellow-500" />}
@@ -384,7 +402,10 @@ export default function Caisse() {
                   : paidSales.map(sale => (
                       <tr key={sale.id} className="border-t border-emerald-100 odd:bg-white even:bg-emerald-50/40 hover:bg-emerald-100/60 transition-colors">
                         <td className="px-4 py-3 font-mono text-emerald-700 font-bold">{sale.number}</td>
-                        <td className="px-4 py-3">{formatDate(sale.date)}</td>
+                        <td className="px-4 py-3">
+                          {formatDate(sale.date)}
+                          {saleTime(sale) && <div className="text-[10px] text-gray-500 font-semibold">{saleTime(sale)}</div>}
+                        </td>
                         <td className="px-4 py-3"><strong className="text-gray-800">{sale.client}</strong></td>
                         <td className="px-4 py-3 text-gray-600">{sale.userName || 'Inconnu'}</td>
                         <td className="px-4 py-3 text-right font-bold text-emerald-700">{formatMoney(saleTotal(sale))}</td>
