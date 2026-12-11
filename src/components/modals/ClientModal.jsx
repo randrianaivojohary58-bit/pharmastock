@@ -13,7 +13,7 @@ export default function ClientModal({ isOpen, onClose, client }) {
   const isEdit = !!client;
 
   const [form, setForm] = useState({
-    name: '', type: 'Revendeur', phone: '', address: '', email: '', nif: '',
+    name: '', type: 'Revendeur', phone: '', address: '', email: '', nif: '', stat: '',
     fidele: false,
     creditDays: CREDIT_DAYS
   });
@@ -27,12 +27,13 @@ export default function ClientModal({ isOpen, onClose, client }) {
         address: client.address || '',
         email: client.email || '',
         nif: client.nif || '',
+        stat: client.stat || '',
         fidele: !!client.fidele,
         creditDays: Number(client.creditDays) || CREDIT_DAYS
       });
     } else {
       setForm({
-        name: '', type: 'Revendeur', phone: '', address: '', email: '', nif: '',
+        name: '', type: 'Revendeur', phone: '', address: '', email: '', nif: '', stat: '',
         fidele: false,
         creditDays: CREDIT_DAYS
       });
@@ -103,7 +104,7 @@ export default function ClientModal({ isOpen, onClose, client }) {
           <input value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })}
             className="w-full h-10 px-3 border border-gray-200 rounded-lg text-xs" />
         </div>
-        <div>
+        <div className="col-span-2">
           <label className="block text-xs font-medium mb-1.5">Email</label>
           <input value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })}
             className="w-full h-10 px-3 border border-gray-200 rounded-lg text-xs" />
@@ -111,6 +112,11 @@ export default function ClientModal({ isOpen, onClose, client }) {
         <div>
           <label className="block text-xs font-medium mb-1.5">NIF</label>
           <input value={form.nif} onChange={(e) => setForm({ ...form, nif: e.target.value })}
+            className="w-full h-10 px-3 border border-gray-200 rounded-lg text-xs" />
+        </div>
+        <div>
+          <label className="block text-xs font-medium mb-1.5">STAT</label>
+          <input value={form.stat} onChange={(e) => setForm({ ...form, stat: e.target.value })}
             className="w-full h-10 px-3 border border-gray-200 rounded-lg text-xs" />
         </div>
 

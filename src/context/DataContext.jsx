@@ -776,6 +776,7 @@ export function DataProvider({ children }) {
         adresse: data.address,
         email: data.email,
         nif: data.nif,
+        stat: data.stat || null,
         fidele: data.fidele,
         credit_days: creditDays,
         statut: 'Actif'
@@ -810,6 +811,7 @@ export function DataProvider({ children }) {
         adresse: data.address,
         email: data.email,
         nif: data.nif,
+        stat: data.stat || null,
         fidele: data.fidele,
         credit_days: creditDays
       })

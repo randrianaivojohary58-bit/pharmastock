@@ -222,6 +222,7 @@ export default function InvoiceModal({ isOpen, onClose, sale }) {
             {client?.address && <p>{client.address}</p>}
             {client?.phone && <p>Tél : {client.phone}</p>}
             {client?.nif && <p>NIF : {client.nif}</p>}
+            {client?.stat && <p>STAT : {client.stat}</p>}
             {sale.clientType && <p className="text-gray-500">Type : {sale.clientType}</p>}
           </div>
 

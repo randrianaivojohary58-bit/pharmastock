@@ -27,6 +27,12 @@ const PERIODS = [
 const TH = 'px-4 py-3 text-left font-bold text-white';
 const TH_R = 'px-4 py-3 text-right font-bold text-white';
 
+// ⚡ Paiements dont l'argent n'est PAS dans le tiroir-caisse (il est sur le compte Mobile Money)
+//    -> ils ne comptent pas dans le montant « Encaissé » de la caisse.
+//    Pour exclure aussi les virements/chèques : ['Mobile Money', 'Virement', 'Chèque']
+const NON_CAISSE_PAYMENTS = ['Mobile Money'];
+const isInCaisse = (sale) => !NON_CAISSE_PAYMENTS.includes(sale.payment);
+
 // ⚡ Heure de la vente (HH:mm) à partir de la date/heure de création
 const saleTime = (sale) => {
   if (!sale?.createdAt) return '';
@@ -117,6 +123,12 @@ export default function Caisse() {
     .filter(matches)
     .sort((a, b) => (new Date(b.date) - new Date(a.date)) || (new Date(b.createdAt || 0) - new Date(a.createdAt || 0)));
 
+  // Encaissé en caisse (espèces...) vs encaissé hors caisse (Mobile Money)
+  const caissePaid = paidAll.filter(isInCaisse);
+  const caisseTotal = caissePaid.reduce((a, s) => a + saleTotal(s), 0);
+  const hors = paidAll.filter(s => !isInCaisse(s));
+  const horsCaisseTotal = hors.reduce((a, s) => a + saleTotal(s), 0);
+
   const counts = { pending: pendingSales.length, credit: creditSales.length, paid: paidSales.length };
 
   const handleOpenCaisse = (sale = null, credit = false, full = false) => {
@@ -179,11 +191,16 @@ export default function Caisse() {
         <div className="bg-emerald-50/60 border-2 border-emerald-500 rounded-xl p-4">
           <span className="block text-xs font-semibold text-emerald-800">Encaissé</span>
           <strong className="block text-xl mt-1 text-emerald-700">
-            {formatMoney(paidAll.reduce((a, s) => a + saleTotal(s), 0))}
+            {formatMoney(caisseTotal)}
           </strong>
           <span className="block text-[11px] text-gray-500 mt-1">
-            {paidAll.length} vente(s) · {PERIODS.find(p => p.id === periodFilter)?.label.toLowerCase()}
+            {caissePaid.length} vente(s) en caisse · {PERIODS.find(p => p.id === periodFilter)?.label.toLowerCase()}
           </span>
+          {horsCaisseTotal > 0 && (
+            <span className="block text-[11px] text-sky-700 font-semibold mt-0.5">
+              + {formatMoney(horsCaisseTotal)} en Mobile Money ({hors.length}) — hors caisse
+            </span>
+          )}
         </div>
       </div>
 
@@ -408,7 +425,10 @@ export default function Caisse() {
                         </td>
                         <td className="px-4 py-3"><strong className="text-gray-800">{sale.client}</strong></td>
                         <td className="px-4 py-3 text-gray-600">{sale.userName || 'Inconnu'}</td>
-                        <td className="px-4 py-3 text-right font-bold text-emerald-700">{formatMoney(saleTotal(sale))}</td>
+                        <td className="px-4 py-3 text-right font-bold text-emerald-700">
+                          {formatMoney(saleTotal(sale))}
+                          {!isInCaisse(sale) && <div className="text-[10px] font-semibold text-sky-600">{sale.payment} · hors caisse</div>}
+                        </td>
                         <td className="px-4 py-3">
                           <div className="flex justify-center gap-1">
                             <button
