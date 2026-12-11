@@ -1,4 +1,4 @@
-import { useState, useMemo, Fragment } from 'react';
+import { useState, useMemo } from 'react';
 import { Plus, Edit, Trash2, Upload, FileDown, PackagePlus, ClipboardCheck, ChevronLeft, ChevronRight } from 'lucide-react';
 import { useData, productLocations } from '../context/DataContext';
 import { useToast } from '../context/ToastContext';
@@ -20,6 +20,7 @@ import { PRICE_TIERS, getPriceForTier } from '../utils/pricing';
 // Titres courts des 4 niveaux de prix
 const TIER_LABELS = {
   revendeur: 'Revendeur',
+  somava: 'Somava',
   discount5: 'mahasoa vaovao',
   discount10: 'salfa vohemar',
   retail: 'Détail'
@@ -156,12 +157,14 @@ export default function Produits() {
                 {PRICE_TIERS.map(t => {
                   const isDiscount = t.id === 'discount5' || t.id === 'discount10';
                   return (
-                    <Fragment key={t.id}>
                     <th
+                      key={t.id}
                       title={t.hint}
                       className={`${th} text-left whitespace-nowrap ${
                         isDiscount
                           ? 'text-orange-800 bg-orange-100'
+                          : t.id === 'somava'
+                            ? 'text-sky-800 bg-sky-100'
                           : t.id === 'retail'
                             ? 'text-emerald-800 bg-emerald-100'
                             : 'text-white bg-emerald-600'
@@ -169,13 +172,6 @@ export default function Produits() {
                     >
                       {TIER_LABELS[t.id] || t.label}
                     </th>
-                    {/* ⚡ Colonne Somava (revendeur +10 %), juste après Revendeur */}
-                    {t.id === 'revendeur' && (
-                      <th title="Revendeur +10 %" className={`${th} text-left whitespace-nowrap text-sky-800 bg-sky-100`}>
-                        Somava
-                      </th>
-                    )}
-                    </Fragment>
                   );
                 })}
 
@@ -240,11 +236,13 @@ export default function Produits() {
                     {PRICE_TIERS.map((t, idx) => {
                       const isDiscount = t.id === 'discount5' || t.id === 'discount10';
                       return (
-                        <Fragment key={t.id}>
                         <td
+                          key={t.id}
                           className={`px-4 py-3 whitespace-nowrap ${
                             t.id === 'retail'
                               ? 'font-bold text-emerald-700 bg-emerald-50'
+                              : t.id === 'somava'
+                                ? 'font-semibold text-sky-700 bg-sky-50'
                               : isDiscount
                                 ? 'text-orange-700 bg-orange-50'
                                 : 'text-gray-700'
@@ -252,15 +250,6 @@ export default function Produits() {
                         >
                           {formatMoney(prices[idx] || 0)}
                         </td>
-                        {t.id === 'revendeur' && (
-                          <td className="px-4 py-3 whitespace-nowrap font-semibold text-sky-700 bg-sky-50">
-                            {formatMoney(
-                              Number(p.priceSomava) ||
-                              Math.round((Number(p.priceRevendeur) || prices[idx] || 0) * 1.10)
-                            )}
-                          </td>
-                        )}
-                        </Fragment>
                       );
                     })}
 

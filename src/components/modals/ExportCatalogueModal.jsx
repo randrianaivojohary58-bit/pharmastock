@@ -19,7 +19,7 @@ const getStock = (p) => {
 // Prix disponibles pour l'export
 const PRICE_OPTIONS = [
   { id: 'revendeur',      label: 'Prix revendeur',          get: (p) => getPriceForTier(p, 'revendeur') },
-  { id: 'somava',         label: 'Somava',                   get: (p) => Number(p.priceSomava) || Math.round((Number(p.priceRevendeur) || 0) * 1.10) },
+  { id: 'somava',         label: 'Somava',                   get: (p) => getPriceForTier(p, 'somava') },
   { id: 'discount5',      label: 'mahasoa vaovao',           get: (p) => getPriceForTier(p, 'discount5') },
   { id: 'discount10',     label: 'salfa vohemar',            get: (p) => getPriceForTier(p, 'discount10') },
   { id: 'retail',         label: 'Prix de vente (détail)',   get: (p) => getPriceForTier(p, 'retail') },

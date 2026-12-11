@@ -17,22 +17,26 @@ export const getSupplierMargins = (supplier) => ({
 });
 
 // ============================================================
-// MAJORATIONS EN CASCADE depuis le prix revendeur :
-//   mahasoa vaovao = revendeur × 1.10   (+10 %)
-//   salfa vohema   = mahasoa × 1.10     (+21 % total sur revendeur)
+// MAJORATIONS depuis le prix revendeur :
+//   Somava         = revendeur × 1.10   (+10 %)
+//   mahasoa vaovao = revendeur × 1.15   (+15 %)
+//   salfa vohema   = revendeur × 1.21   (+21 %)
 // ============================================================
-export const DISCOUNT5_RATE = 0.10;   // +10 % sur le revendeur
-export const DISCOUNT10_RATE = 0.21;  // +10 % cumulé → +21 % sur le revendeur
+export const SOMAVA_RATE = 0.10;      // +10 % sur le revendeur
+export const DISCOUNT5_RATE = 0.15;   // +15 % sur le revendeur
+export const DISCOUNT10_RATE = 0.21;  // +21 % sur le revendeur
 
 // Les prix de vente d'un produit, calculés en cascade depuis le prix revendeur
 export const getSellPrices = (buyPrice, margins) => {
   const priceRevendeur = priceFromMargin(buyPrice, margins.marginRevendeur);
+  const priceSomava = Math.round(priceRevendeur * (1 + SOMAVA_RATE));
   const priceDiscount5 = Math.round(priceRevendeur * (1 + DISCOUNT5_RATE));
   const priceDiscount10 = Math.round(priceRevendeur * (1 + DISCOUNT10_RATE));
   return {
     price: priceFromMargin(buyPrice, margins.margin),
     priceRevendeur,
     priceGrossiste: priceFromMargin(buyPrice, margins.marginGrossiste),
+    priceSomava,
     priceDiscount5,
     priceDiscount10
   };
@@ -70,12 +74,13 @@ export const roundUpToThousand = (value) => {
 export const roundToNearestThousand = roundUpToThousand;
 
 // ============================================================
-// 4 NIVEAUX DE PRIX utilisables dans une vente
+// 5 NIVEAUX DE PRIX utilisables dans une vente
 // ============================================================
 export const PRICE_TIERS = [
   { id: 'revendeur',  label: 'Prix revendeur',    hint: 'Prix de base — Pharmacie / Clinique / Hôpital / Revendeur' },
-  { id: 'discount5',  label: 'mahasoa vaovao',    hint: 'prix revendeur +10 %' },
-  { id: 'discount10', label: 'salfa vohema',      hint: 'prix revendeur +21 % (cumul +10 %)' },
+  { id: 'somava',     label: 'Somava',            hint: 'prix revendeur +10 %' },
+  { id: 'discount5',  label: 'mahasoa vaovao',    hint: 'prix revendeur +15 %' },
+  { id: 'discount10', label: 'salfa vohema',      hint: 'prix revendeur +21 %' },
   { id: 'retail',     label: 'Prix de vente',     hint: 'détail (prix revendeur arrondi au millier supérieur)' }
 ];
 
@@ -96,13 +101,19 @@ export const getPriceForTier = (baseProduct, tierId) => {
     case 'revendeur':
       return revendeur;
 
-    // mahasoa vaovao : revendeur +10 %
+    // Somava : revendeur +10 %
+    case 'somava': {
+      const fixed = Number(baseProduct.priceSomava) || 0;
+      return fixed > 0 ? fixed : Math.round(revendeur * (1 + SOMAVA_RATE));
+    }
+
+    // mahasoa vaovao : revendeur +15 %
     case 'discount5': {
       const fixed = Number(baseProduct.priceDiscount5) || 0;
       return fixed > 0 ? fixed : Math.round(revendeur * (1 + DISCOUNT5_RATE));
     }
 
-    // salfa vohema : revendeur +21 % (cumul +10 %)
+    // salfa vohema : revendeur +21 %
     case 'discount10': {
       const fixed = Number(baseProduct.priceDiscount10) || 0;
       return fixed > 0 ? fixed : Math.round(revendeur * (1 + DISCOUNT10_RATE));
