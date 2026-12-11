@@ -56,7 +56,11 @@ export default function InvoiceModal({ isOpen, onClose, sale }) {
   if (!sale) return null;
 
   const company = settings?.company || {};
-  const client = clients.find(c => c.name === sale.client);
+  // ⚡ Recherche du client par identifiant d'abord, puis par nom (sans tenir compte des espaces/majuscules)
+  const normName = (s) => String(s || '').trim().toLowerCase();
+  const client =
+    (sale.clientId && clients.find(c => c.id === sale.clientId)) ||
+    clients.find(c => normName(c.name) === normName(sale.client));
   const lines = sale.products || [];
 
   // ---- Calculs ----

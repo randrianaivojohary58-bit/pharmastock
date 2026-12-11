@@ -816,15 +816,18 @@ export function DataProvider({ children }) {
         credit_days: creditDays
       })
       .eq('id', id);
-    if (!error) {
-      setClients(prev => prev.map(c => c.id === id ? {
-        ...c,
-        ...data,
-        name: data.name,
-        creditDays
-      } : c));
-      logJournal('Client', 'Client modifié', data.name);
+    // ⚡ On remonte l'erreur : avant, l'échec était ignoré et la fiche n'était pas modifiée sans message
+    if (error) {
+      console.error('Erreur updateClient:', error);
+      throw error;
     }
+    setClients(prev => prev.map(c => c.id === id ? {
+      ...c,
+      ...data,
+      name: data.name,
+      creditDays
+    } : c));
+    logJournal('Client', 'Client modifié', data.name);
   }, [logJournal]);
 
   const deleteClient = useCallback(async (id) => {
