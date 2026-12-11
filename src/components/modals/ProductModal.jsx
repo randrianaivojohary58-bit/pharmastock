@@ -26,12 +26,13 @@ const EXTRA_TYPES = ['Comprimé vaginal', 'Inhalateur'];
 const ALL_TYPES = [...PRODUCT_TYPES, ...EXTRA_TYPES.filter(t => !PRODUCT_TYPES.includes(t))];
 
 // Taux de majoration en cascade depuis le prix revendeur
-const RATE_5 = 0.10;   // mahasoa vaovao = revendeur × 1.10
-const RATE_10 = 0.21;  // salfa vohema   = revendeur × 1.21
+const RATE_SOMAVA = 0.10; // Somava        = revendeur × 1.10
+const RATE_5 = 0.15;      // mahasoa vaovao = revendeur × 1.15
+const RATE_10 = 0.21;     // salfa vohema   = revendeur × 1.21
 
 const EMPTY_FORM = {
   code: '', name: '', type: PRODUCT_TYPES[0], conditionnement: 'Boîte',
-  category: '', tva: 0, buyPrice: 0, price: 0, priceGrossiste: 0, priceRevendeur: 0, priceDiscount5: 0, priceDiscount10: 0,
+  category: '', tva: 0, buyPrice: 0, price: 0, priceGrossiste: 0, priceRevendeur: 0, priceSomava: 0, priceDiscount5: 0, priceDiscount10: 0,
   rayon: '', allee: '', etagere: '', casier: '',
   baseId: '', facteur: 1
 };
@@ -58,6 +59,7 @@ export default function ProductModal({ isOpen, onClose, product }) {
         buyPrice: product.buyPrice, price: product.price,
         priceGrossiste: product.priceGrossiste || product.price || 0,
         priceRevendeur: product.priceRevendeur || product.price || 0,
+        priceSomava: product.priceSomava || 0,
         priceDiscount5: product.priceDiscount5 || 0,
         priceDiscount10: product.priceDiscount10 || 0,
         rayon: product.rayon || '', allee: product.allee || '',
@@ -94,6 +96,7 @@ export default function ProductModal({ isOpen, onClose, product }) {
     setForm(f => ({
       ...f,
       priceRevendeur: rev,
+      priceSomava: Math.round(rev * (1 + RATE_SOMAVA)),
       priceDiscount5: Math.round(rev * (1 + RATE_5)),
       priceDiscount10: Math.round(rev * (1 + RATE_10))
     }));
@@ -134,6 +137,7 @@ export default function ProductModal({ isOpen, onClose, product }) {
   };
 
   const revNum = Number(form.priceRevendeur) || 0;
+  const calcSom = Math.round(revNum * (1 + RATE_SOMAVA));
   const calc5 = Math.round(revNum * (1 + RATE_5));
   const calc10 = Math.round(revNum * (1 + RATE_10));
 
@@ -237,10 +241,27 @@ export default function ProductModal({ isOpen, onClose, product }) {
           </p>
         </div>
 
+        {/* Somava */}
+        <div>
+          <label className="block text-xs font-medium mb-1.5">
+            Prix Somava <span className="font-normal text-gray-400">(revendeur +10 %)</span>
+          </label>
+          <input
+            type="number"
+            value={form.priceSomava || ''}
+            onChange={(e) => setForm({ ...form, priceSomava: e.target.value === '' ? 0 : Number(e.target.value) })}
+            placeholder={`Calculé : ${calcSom}`}
+            className="w-full h-10 px-3 border border-sky-200 bg-sky-50 rounded-lg text-xs font-bold"
+          />
+          <p className="text-[10px] text-sky-700 mt-1">
+            = {revNum.toLocaleString('fr-FR')} × 1.10 = <strong>{calcSom.toLocaleString('fr-FR')} Ar</strong>
+          </p>
+        </div>
+
         {/* mahasoa vaovao */}
         <div>
           <label className="block text-xs font-medium mb-1.5">
-            Prix mahasoa vaovao <span className="font-normal text-gray-400">(revendeur +10 %)</span>
+            Prix mahasoa vaovao <span className="font-normal text-gray-400">(revendeur +15 %)</span>
           </label>
           <input
             type="number"
@@ -250,7 +271,7 @@ export default function ProductModal({ isOpen, onClose, product }) {
             className="w-full h-10 px-3 border border-orange-200 bg-orange-50 rounded-lg text-xs font-bold"
           />
           <p className="text-[10px] text-orange-600 mt-1">
-            = {revNum.toLocaleString('fr-FR')} × 1.10 = <strong>{calc5.toLocaleString('fr-FR')} Ar</strong>
+            = {revNum.toLocaleString('fr-FR')} × 1.15 = <strong>{calc5.toLocaleString('fr-FR')} Ar</strong>
           </p>
         </div>
 

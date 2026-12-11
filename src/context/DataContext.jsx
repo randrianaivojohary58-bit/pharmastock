@@ -34,6 +34,7 @@ const mapProductRow = (p) => ({
   priceRevendeur: p.prix_revendeur || p.prix_vente,
   priceDiscount5: Number(p.prix_remise_5) || 0,
   priceDiscount10: Number(p.prix_remise_10) || 0,
+  priceSomava: Number(p.prix_somava) || 0,
   name: p.nom,
   rayon: p.emplacement?.rayon || '',
   allee: p.emplacement?.allee || '',
@@ -556,6 +557,7 @@ export function DataProvider({ children }) {
             prix_revendeur: data.priceRevendeur,
             prix_remise_5: Number(data.priceDiscount5) > 0 ? Number(data.priceDiscount5) : null,
             prix_remise_10: Number(data.priceDiscount10) > 0 ? Number(data.priceDiscount10) : null,
+            prix_somava: Number(data.priceSomava) > 0 ? Number(data.priceSomava) : null,
             produit_base_id: data.baseId || null,
             facteur: data.baseId ? Math.max(1, Number(data.facteur) || 1) : 1,
             stock: data.stock,
@@ -634,6 +636,7 @@ export function DataProvider({ children }) {
         prix_revendeur: r.priceRevendeur,
         prix_remise_5: Number(r.priceDiscount5) > 0 ? Number(r.priceDiscount5) : null,
         prix_remise_10: Number(r.priceDiscount10) > 0 ? Number(r.priceDiscount10) : null,
+        prix_somava: Number(r.priceSomava) > 0 ? Number(r.priceSomava) : null,
         stock: 0,
         emplacement_id: locCache[locKey]
       });
@@ -697,6 +700,7 @@ export function DataProvider({ children }) {
           prix_revendeur: data.priceRevendeur,
           prix_remise_5: Number(data.priceDiscount5) > 0 ? Number(data.priceDiscount5) : null,
           prix_remise_10: Number(data.priceDiscount10) > 0 ? Number(data.priceDiscount10) : null,
+          prix_somava: Number(data.priceSomava) > 0 ? Number(data.priceSomava) : null,
           produit_base_id: data.baseId || null,
           facteur: data.baseId ? Math.max(1, Number(data.facteur) || 1) : 1,
           emplacement_id: emplacementId
@@ -738,6 +742,7 @@ export function DataProvider({ children }) {
     const priceChanged = current && prices.price !== undefined && Number(current.price) !== Number(prices.price);
     const d5 = prices.priceDiscount5 !== undefined ? Number(prices.priceDiscount5) || 0 : (priceChanged ? 0 : undefined);
     const d10 = prices.priceDiscount10 !== undefined ? Number(prices.priceDiscount10) || 0 : (priceChanged ? 0 : undefined);
+    const dS = prices.priceSomava !== undefined ? Number(prices.priceSomava) || 0 : (priceChanged ? 0 : undefined);
 
     const patch = {
       prix_achat: prices.buyPrice,
@@ -747,11 +752,12 @@ export function DataProvider({ children }) {
     };
     if (d5 !== undefined) patch.prix_remise_5 = d5 > 0 ? d5 : null;
     if (d10 !== undefined) patch.prix_remise_10 = d10 > 0 ? d10 : null;
+    if (dS !== undefined) patch.prix_somava = dS > 0 ? dS : null;
 
     const { error } = await supabase.from('produits').update(patch).eq('id', id);
     if (error) throw error;
     setRawProducts(prev => prev.map(p => p.id === id
-      ? { ...p, ...prices, ...(d5 !== undefined ? { priceDiscount5: d5 } : {}), ...(d10 !== undefined ? { priceDiscount10: d10 } : {}) }
+      ? { ...p, ...prices, ...(d5 !== undefined ? { priceDiscount5: d5 } : {}), ...(d10 !== undefined ? { priceDiscount10: d10 } : {}), ...(dS !== undefined ? { priceSomava: dS } : {}) }
       : p));
   }, [products]);
 

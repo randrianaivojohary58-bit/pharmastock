@@ -19,6 +19,7 @@ const getStock = (p) => {
 // Prix disponibles pour l'export
 const PRICE_OPTIONS = [
   { id: 'revendeur',      label: 'Prix revendeur',          get: (p) => getPriceForTier(p, 'revendeur') },
+  { id: 'somava',         label: 'Somava',                   get: (p) => Number(p.priceSomava) || Math.round((Number(p.priceRevendeur) || 0) * 1.10) },
   { id: 'discount5',      label: 'mahasoa vaovao',           get: (p) => getPriceForTier(p, 'discount5') },
   { id: 'discount10',     label: 'salfa vohemar',            get: (p) => getPriceForTier(p, 'discount10') },
   { id: 'retail',         label: 'Prix de vente (détail)',   get: (p) => getPriceForTier(p, 'retail') },
@@ -545,7 +546,7 @@ export default function ExportCatalogueModal({ isOpen, onClose }) {
               <div className="grid grid-cols-2 gap-1.5">
                 {PRICE_OPTIONS.map(o => {
                   const checked = selectedPrices.includes(o.id);
-                  const isDiscount = o.id === 'discount5' || o.id === 'discount10';
+                  const isDiscount = o.id === 'somava' || o.id === 'discount5' || o.id === 'discount10';
                   return (
                     <label
                       key={o.id}
