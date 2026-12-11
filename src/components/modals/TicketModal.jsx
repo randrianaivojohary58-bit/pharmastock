@@ -46,7 +46,7 @@ const saleTime = (sale) => {
 };
 
 export default function TicketModal({ isOpen, onClose, sale }) {
-  const { settings, products: catalog } = useData();
+  const { settings } = useData();
   const printRef = useRef(null);
 
   if (!sale) return null;
@@ -90,15 +90,6 @@ export default function TicketModal({ isOpen, onClose, sale }) {
   if (isProforma) statusLabel = 'PROFORMA · NON PAYÉ';
   else if (isCredit && paid <= 0) statusLabel = 'VENTE À CRÉDIT';
   else if (hasRest) statusLabel = 'PAIEMENT PARTIEL';
-
-  // Numéro de lot lisible + date de péremption
-  const getLotInfo = (p) => {
-    const product = catalog?.find(prod => prod.id === p.productId);
-    const lot = product?.lots?.find(l => l._db_id === p.lot || l.id === p.lot || l.id === p.lotLabel);
-    return lot
-      ? { number: lot.id, expiry: lot.expiry || '' }
-      : { number: p.lotLabel || '', expiry: '' };
-  };
 
   // Impression isolée
   const handlePrint = () => {
@@ -265,22 +256,9 @@ export default function TicketModal({ isOpen, onClose, sale }) {
                     (Number(p.quantity) || 0) *
                     (Number(p.price) || 0) *
                     (1 + (Number(p.tva) || 0) / 100);
-                  const lot = getLotInfo(p);
                   return (
                     <tr key={i}>
-                      <td>
-                        {p.name || p.productName || 'Produit'}
-                        {lot.number && (
-                          <div style={{ fontSize: '10px', color: '#333' }}>
-                            Lot : {lot.number}
-                          </div>
-                        )}
-                        {lot.expiry && (
-                          <div style={{ fontSize: '10.5px', color: '#000', fontWeight: 'bold' }}>
-                            Péremption : {formatDate(lot.expiry)}
-                          </div>
-                        )}
-                      </td>
+                      <td>{p.name || p.productName || 'Produit'}</td>
                       <td className="qty">{p.quantity || 0}</td>
                       <td className="right">{formatMoney(p.price || 0)}</td>
                       <td className="right">{formatMoney(lineTotal)}</td>

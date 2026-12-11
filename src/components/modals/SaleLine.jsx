@@ -84,15 +84,15 @@ function SaleLine({
         />
         {product && (
           <div className="mt-1.5 text-[10px] text-gray-500">
-            Stock: <strong className="text-emerald-700">{info.stock}</strong> · Dispo: <strong className={info.available === 0 ? 'text-red-600' : 'text-emerald-700'}>{info.available}</strong>
+            Stock: <strong className="text-emerald-700">{info.stock}</strong> · Dispo: <strong className={info.available === 0 ? 'text-orange-600' : 'text-emerald-700'}>{info.available}</strong>
           </div>
         )}
       </div>
 
       <div className="col-span-3">
         {product && !info.hasLots ? (
-          <div className="w-full h-10 px-3 border border-red-200 bg-red-50 rounded-lg text-[10px] text-red-600 font-bold flex items-center gap-1">
-            <AlertCircle className="w-3 h-3" /> Épuisé
+          <div className="w-full h-10 px-3 border border-orange-200 bg-orange-50 rounded-lg text-[10px] text-orange-700 font-bold flex items-center gap-1">
+            <AlertCircle className="w-3 h-3" /> Épuisé — vente autorisée
           </div>
         ) : (
           <select
@@ -136,7 +136,7 @@ function SaleLine({
           value={line.quantity}
           onChange={(e) => onUpdate(index, 'quantity', e.target.value === '' ? '' : Number(e.target.value))}
           className={`w-full h-10 px-3 border rounded-lg text-xs ${
-            line.quantity > info.available ? 'border-red-500 bg-red-50' : 'border-gray-200'
+            line.quantity > info.available ? 'border-orange-400 bg-orange-50' : 'border-gray-200'
           }`}
         />
       </div>

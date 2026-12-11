@@ -42,6 +42,10 @@ const computeFefoPlan = (product, selectedLotId, quantity) => {
   return { plan, missing: Math.max(remaining, 0), available };
 };
 
+// ⚡ Stock pas encore fiable : on AUTORISE la vente d'un produit épuisé ou en stock insuffisant.
+// Un simple avertissement s'affiche. Remettre à false pour bloquer à nouveau ces ventes.
+const ALLOW_OUT_OF_STOCK_SALE = true;
+
 const CLIENT_TYPES = ['Pharmacie', 'Clinique', 'Hôpital', 'Revendeur', 'Grossiste', 'Particulier'];
 const CREDIT_PRESETS = [15, 30, 45, 60];
 
@@ -278,7 +282,9 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
         const totalStock = (product?.lots || []).reduce((s, l) => s + (l.stock || 0), 0)
           + (originalQty[newLines[i].productId] || 0);
         const n = Number(value);
-        if (!Number.isNaN(n)) newLines[i].quantity = Math.min(Math.max(n, 0), totalStock);
+        if (!Number.isNaN(n)) newLines[i].quantity = ALLOW_OUT_OF_STOCK_SALE
+          ? Math.max(n, 0)
+          : Math.min(Math.max(n, 0), totalStock);
       }
 
       return { ...prev, lines: newLines };
@@ -342,7 +348,10 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
   const validLinesCount = form.lines.filter(l => l.productId && Number(l.quantity) > 0).length;
   const hasNoProduct = validLinesCount === 0;
   const hasZeroQtyLine = form.lines.some(l => l.productId && !(Number(l.quantity) > 0));
-  const hasLotOverflow = form.lines.some((l, idx) => l.productId && l.quantity > (lineInfos[idx]?.available || 0));
+  // stockShortage = au moins une ligne dépasse le stock (avertissement)
+  // hasLotOverflow = blocage réel (désactivé quand ALLOW_OUT_OF_STOCK_SALE = true)
+  const stockShortage = form.lines.some((l, idx) => l.productId && l.quantity > (lineInfos[idx]?.available || 0));
+  const hasLotOverflow = !ALLOW_OUT_OF_STOCK_SALE && stockShortage;
 
   const computeStatus = (paid, total) => {
     if (total > 0 && paid + 0.5 >= total) return 'Payée';
@@ -454,7 +463,7 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
         return null;
       }
       const info = lineInfos[idx];
-      if (!info.hasLots) {
+      if (!ALLOW_OUT_OF_STOCK_SALE && !info.hasLots) {
         showToast('Attention', `Le produit "${products.find(p => p.id === line.productId)?.name}" n'a plus de stock.`, 'error');
         return null;
       }
@@ -462,7 +471,7 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
         showToast('Attention', `Saisissez le prix négocié de « ${products.find(p => p.id === line.productId)?.name} ».`, 'error');
         return null;
       }
-      if (line.quantity > info.available) {
+      if (!ALLOW_OUT_OF_STOCK_SALE && line.quantity > info.available) {
         showToast('Stock insuffisant', `« ${products.find(p => p.id === line.productId)?.name} » : demandé ${line.quantity}, disponible ${info.available} ctn. Modifiez la quantité ou supprimez la ligne.`, 'error');
         return null;
       }
@@ -978,11 +987,11 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
           </div>
         )}
 
-        {hasLotOverflow && (
-          <div className="bg-red-50 border border-red-200 text-red-700 text-xs p-3 rounded-xl flex gap-2 items-center">
+        {stockShortage && (
+          <div className={`${hasLotOverflow ? 'bg-red-50 border-red-200 text-red-700' : 'bg-orange-50 border-orange-200 text-orange-700'} border text-xs p-3 rounded-xl flex gap-2 items-center`}>
             <AlertCircle className="w-4 h-4 shrink-0" />
             <div>
-              <strong>Stock insuffisant.</strong> Le stock a changé (une autre vente a peut-être pris ce produit) :
+              <strong>Stock insuffisant.</strong> {hasLotOverflow ? 'Le stock a changé (une autre vente a peut-être pris ce produit) :' : 'Attention, le stock enregistré est inférieur à la quantité vendue :'}
               <ul className="mt-1 list-disc pl-4 space-y-0.5">
                 {form.lines.map((l, k) => {
                   if (!l.productId || l.quantity <= (lineInfos[k]?.available || 0)) return null;
@@ -994,7 +1003,7 @@ export default function SaleModal({ isOpen, onClose, sale, onSuccess, startAsCre
                   );
                 })}
               </ul>
-              <span className="block mt-1">Modifiez la quantité ou supprimez la ligne avant d'enregistrer.</span>
+              <span className="block mt-1">{hasLotOverflow ? "Modifiez la quantité ou supprimez la ligne avant d'enregistrer." : 'La vente reste autorisée. Pensez à corriger le stock (inventaire ou entrée de lot).'}</span>
             </div>
           </div>
         )}

@@ -51,7 +51,7 @@ const saleTime = (sale) => {
 };
 
 export default function InvoiceModal({ isOpen, onClose, sale }) {
-  const { clients, products, settings } = useData();
+  const { clients, settings } = useData();
   const printRef = useRef(null);
   if (!sale) return null;
 
@@ -90,15 +90,6 @@ export default function InvoiceModal({ isOpen, onClose, sale }) {
   if (isProforma) badge = { label: 'PROFORMA — NON PAYÉE', cls: 'text-orange-600 border-orange-500' };
   else if (isCredit && paid <= 0) badge = { label: 'À CRÉDIT', cls: 'text-yellow-700 border-yellow-600' };
   else if (hasRest) badge = { label: 'PAYÉE PARTIELLEMENT', cls: 'text-yellow-700 border-yellow-600' };
-
-  // Retrouve le numéro de lot lisible et la péremption à partir du produit
-  const getLot = (p) => {
-    const product = products.find(prod => prod.id === p.productId);
-    const lot = product?.lots?.find(l => l._db_id === p.lot || l.id === p.lot || l.id === p.lotLabel);
-    return lot
-      ? { number: lot.id, expiry: lot.expiry || '' }
-      : { number: p.lotLabel || '', expiry: '' };
-  };
 
   // Impression isolée en A5 portrait : la facture garde exactement le même ordre,
   // elle est simplement mise à l'échelle pour tenir dans la largeur utile d'une page A5.
@@ -254,8 +245,6 @@ export default function InvoiceModal({ isOpen, onClose, sale }) {
             <tr className="bg-gray-100 border-y border-gray-300 text-gray-600 text-[10px] uppercase tracking-wide">
               <th className="p-2 text-left w-8">N°</th>
               <th className="p-2 text-left">Désignation</th>
-              <th className="p-2 text-left">Lot</th>
-              <th className="p-2 text-left">Péremption</th>
               <th className="p-2 text-center">Qté</th>
               <th className="p-2 text-right">P.U. HT</th>
               <th className="p-2 text-center">TVA</th>
@@ -264,21 +253,10 @@ export default function InvoiceModal({ isOpen, onClose, sale }) {
           </thead>
           <tbody>
             {lines.map((p, i) => {
-              const lot = getLot(p);
               return (
                 <tr key={i} className="border-b border-gray-200">
                   <td className="p-2 text-gray-500">{i + 1}</td>
                   <td className="p-2 font-semibold text-gray-900">{p.name}</td>
-                  <td className="p-2 text-gray-700 font-mono text-[10px]">
-                    {lot.number || '—'}
-                  </td>
-                  <td className="p-2 text-gray-700">
-                    {lot.expiry ? (
-                      <span className="font-semibold">{formatDate(lot.expiry)}</span>
-                    ) : (
-                      <span className="text-gray-400">—</span>
-                    )}
-                  </td>
                   <td className="p-2 text-center">{p.quantity}</td>
                   <td className="p-2 text-right">{formatMoney(p.price)}</td>
                   <td className="p-2 text-center">{p.tva || 0}%</td>
